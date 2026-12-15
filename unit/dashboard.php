@@ -7,12 +7,13 @@
  */
 require_once __DIR__ . '/../config.php';
 checkAuth();
+require_once __DIR__.'/../includes/request_security.php';
 
 // ตรวจสอบ unit_id ที่กำลังเปิดดู
 if ($_SESSION['role'] === 'super_admin' && isset($_GET['unit_id'])) {
     $current_unit_id = (int)$_GET['unit_id'];
 } else {
-    $current_unit_id = (int)($_SESSION['unit_id'] ?? 2);
+    $current_unit_id = (int)($_SESSION['unit_id'] ?? 0);
 }
 
 if ($current_unit_id === 1 && $_SESSION['role'] === 'super_admin' && !isset($_GET['unit_id'])) {
@@ -761,6 +762,8 @@ $flash = getFlash();
 
             <!-- Tab 2: Usages Log -->
             <div class="tab-pane fade" id="usages_tab">
+<a class="btn btn-success mb-3" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติเบิกใช้ทั้งหมด / ค้นหา / คืน–ยกเลิก</a>
+<a class="btn btn-success mb-3" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติเบิกใช้ทั้งหมด / ค้นหา / คืน–ยกเลิก</a>
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0 text-dark">บันทึกประวัติการนำพัสดุในห้องออกไปใช้งานกับผู้ป่วย/หัตถการ</h5>
                 </div>
@@ -829,6 +832,8 @@ $flash = getFlash();
                                     <td class="text-center">
                                         <?php if ($b['status'] === 'approved'): ?>
                                             <form method="POST" action="borrow_action.php" onsubmit="return confirm('ยืนยันส่งคืนพัสดุ?');">
+<input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
+<input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                                                 <input type="hidden" name="action" value="return_item">
                                                 <input type="hidden" name="borrow_id" value="<?= $b['borrow_id'] ?>">
                                                 <input type="hidden" name="current_unit_id" value="<?= $current_unit_id ?>">
@@ -869,6 +874,8 @@ $flash = getFlash();
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="borrow_action.php">
+<input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
+<input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                 <input type="hidden" name="action" value="create_requisition">
                 <input type="hidden" name="unit_id" value="<?= $current_unit_id ?>">
 
@@ -932,7 +939,10 @@ $flash = getFlash();
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="borrow_action.php">
+<input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
+<input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                 <input type="hidden" name="action" value="batch_internal_usage">
+<div class="px-4 pt-3"><label>แท็กจัดกลุ่ม<input name="tags" maxlength="255" class="form-control" placeholder="เช่น เวรเช้า, ห้องทำแผล"></label></div>
                 <input type="hidden" name="current_unit_id" value="<?= $current_unit_id ?>">
 
                 <div class="modal-body p-4">
@@ -992,6 +1002,8 @@ $flash = getFlash();
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="borrow_action.php">
+<input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
+<input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                 <input type="hidden" name="action" value="use_internal_material">
                 <input type="hidden" name="material_id" id="internal_mat_id">
                 <input type="hidden" name="current_unit_id" value="<?= $current_unit_id ?>">
@@ -1058,6 +1070,8 @@ $flash = getFlash();
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="borrow_action.php">
+<input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
+<input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                 <input type="hidden" name="action" value="request_borrow">
                 <input type="hidden" name="material_id" id="borrow_material_id">
                 <input type="hidden" name="current_unit_id" value="<?= $current_unit_id ?>">
@@ -1521,7 +1535,7 @@ $flash = getFlash();
             </span>
             <div>
                 <h6 class="offcanvas-title fw-bold mb-0 text-dark" id="unitMobileMenuLabel"><?= h($current_unit['unit_name']) ?></h6>
-                <small class="text-muted"><i class="fa-solid fa-user me-1"></i><?= h($_SESSION['fullname']) ?> (<?= h($_SESSION['role']) ?>)</small>
+                <small class="text-muted"><i class="fa-solid fa-user me-1"></i><?= h(($_SESSION['full_name'] ?? '')) ?> (<?= h($_SESSION['role']) ?>)</small>
             </div>
         </div>
         <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>

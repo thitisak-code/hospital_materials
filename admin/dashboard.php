@@ -260,6 +260,10 @@ $flash = getFlash();
         h1, h2, h3, h4, h5, .nav-link, .btn {
             font-family: 'Prompt', sans-serif;
         }
+        .navbar-mhk {
+            background: linear-gradient(135deg, var(--mhk-primary-dark) 0%, var(--mhk-primary) 100%);
+            box-shadow: 0 4px 15px rgba(0, 77, 64, 0.15);
+        }
         .stat-card {
             border: none;
             border-radius: 16px;
@@ -388,10 +392,15 @@ $flash = getFlash();
             body {
                 padding-bottom: 78px !important;
             }
+            .navbar-mhk .navbar-brand {
+                font-size: 0.92rem;
+            }
         }
     </style>
-<link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
-<script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261104">
+<script src="<?= BASE_URL ?>/assets/app.js?v=20261104" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261104">
+<script src="<?= BASE_URL ?>/assets/app.js?v=20261104" defer></script>
 </head>
 <body>
 
@@ -1755,6 +1764,13 @@ $flash = getFlash();
                 <div>
                     <div class="fw-semibold text-dark">จัดการหมวดหมู่พัสดุ</div>
                     <small class="text-muted">เพิ่ม/แก้ไขหมวดหมู่วัสดุเวชภัณฑ์</small>
+                </div>
+            </a>
+            <a href="suppliers.php" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center">
+                <i class="fa-solid fa-truck-field me-3 text-info fa-lg" style="width: 24px;"></i>
+                <div>
+                    <div class="fw-semibold text-dark">จัดการบริษัทผู้จัดหา / นำเข้า</div>
+                    <small class="text-muted">เพิ่ม/แก้ไข/ลบ บริษัทคู่ค้าเวชภัณฑ์</small>
                 </div>
             </a>
             <a href="settings.php" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center">

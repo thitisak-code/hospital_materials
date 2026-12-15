@@ -8,7 +8,7 @@ $navHome = BASE_URL . ($navIsUnit ? '/unit/dashboard.php' . $navUnitQuery : '/ad
 $navGroups = $navIsUnit ? [
     'งานพัสดุ' => [
         [$navHome . '#requisitions_tab', 'ใบขอเบิกคลังกลาง'],
-        [$navHome . '#usages_tab', 'ประวัติเบิกใช้'],
+        [BASE_URL . '/unit/usage_history.php' . $navUnitQuery, 'ประวัติเบิกใช้ / คืน / ยกเลิก'],
         [$navHome . '#borrows_tab', 'ยืม–คืนพัสดุ'],
         [BASE_URL . '/unit/scan.php' . $navUnitQuery, 'สแกนบาร์โค้ด / QR'],
     ],
@@ -19,6 +19,8 @@ $navGroups = $navIsUnit ? [
         [BASE_URL . '/admin/dashboard.php#requisitions_section', 'ใบขอเบิกพัสดุ'],
         [BASE_URL . '/admin/scan_approve.php', 'สแกน QR อนุมัติ'],
         [BASE_URL . '/admin/subunits_stock.php', 'สต็อกคลังย่อย'],
+        [BASE_URL . '/unit/usage_history.php', 'ประวัติเบิกใช้แต่ละหน่วย'],
+        [BASE_URL . '/unit/usage_history.php', 'ประวัติเบิกใช้แต่ละหน่วย'],
         [BASE_URL . '/admin/refill.php', 'เติมพัสดุ (Refill)'],
     ],
     'รายงาน' => [
@@ -30,6 +32,7 @@ $navGroups = $navIsUnit ? [
         [BASE_URL . '/admin/users.php', 'ผู้ใช้งาน'],
         [BASE_URL . '/admin/units.php', 'หน่วยงาน / แผนก'],
         [BASE_URL . '/admin/categories.php', 'หมวดหมู่พัสดุ'],
+        [BASE_URL . '/admin/suppliers.php', 'บริษัทผู้จัดหา / นำเข้า'],
         [BASE_URL . '/admin/settings.php', 'ตั้งค่าระบบ'],
     ],
 ];

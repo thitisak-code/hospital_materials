@@ -14,9 +14,17 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $action = $_POST['action'] ?? '';
 $user_id = $_SESSION['user_id'];
-$current_unit_id = (int)($_POST['current_unit_id'] ?? $_SESSION['unit_id'] ?? 2);
+require_once __DIR__.'/../includes/usage_service.php';
+require_once __DIR__.'/../includes/request_security.php';
+try { $current_unit_id=usageUnit($_SESSION,$_POST['current_unit_id']??$_POST['unit_id']??null); }
+catch(RuntimeException $e) { http_response_code(403); exit(h($e->getMessage())); }
 $redirect_to = $_POST['redirect_to'] ?? '';
 
+if (in_array($action,['approve_borrow','reject_borrow','return_item'],true) && $_SESSION['role']!=='super_admin') {
+    $q=$pdo->prepare('SELECT * FROM item_borrows WHERE borrow_id=?');$q->execute([(int)($_POST['borrow_id']??0)]);$borrowScope=$q->fetch();
+    $scope=$action==='return_item'?'borrower_unit_id':'lender_unit_id';
+    if(!$borrowScope || (int)$borrowScope[$scope]!==$current_unit_id){http_response_code(403);exit('ไม่มีสิทธิ์ทำรายการนี้');}
+}
 // ฟังก์ชัน redirect ปลายทาง
 function handleRedirect($defaultUrl, $redirect_to = '') {
     if (!empty($redirect_to)) {
@@ -51,7 +59,7 @@ if (!function_exists('logStockMovement')) {
 // 1. สร้างใบขอเบิกพัสดุแบบตะกร้าหลายรายการ (Create Multi-Item Requisition)
 // -------------------------------------------------------------
 if ($action === 'create_requisition') {
-    $unit_id = (int)($_POST['unit_id'] ?? $current_unit_id);
+    $unit_id = $current_unit_id;
     $note    = trim($_POST['note'] ?? '');
     $items   = $_POST['items'] ?? []; // Array [material_id => quantity]
 
@@ -238,195 +246,20 @@ if ($action === 'reject_requisition') {
 // -------------------------------------------------------------
 // 4. บันทึกนำพัสดุออกจากห้องตัวเองไปใช้งาน (Unit Internal Dispense/Usage)
 // -------------------------------------------------------------
-if ($action === 'use_internal_material') {
-    $material_id        = (int)($_POST['material_id'] ?? 0);
-    $quantity           = (int)($_POST['quantity'] ?? 0);
-    $used_by            = trim($_POST['used_by'] ?? $_SESSION['full_name']);
-    $patient_or_purpose = trim($_POST['patient_or_purpose'] ?? '');
-
-    if ($material_id <= 0 || $quantity <= 0) {
-        setFlash('danger', 'กรุณาระบุจำนวนที่ต้องการเบิกใช้งานให้ถูกต้อง');
-        handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
-    }
-
+if (in_array($action,['use_internal_material','dispense_to_patient','batch_internal_usage'],true)) {
     try {
-        $pdo->beginTransaction();
-
-        $stock_stmt = $pdo->prepare("SELECT quantity FROM unit_stocks WHERE unit_id = ? AND material_id = ? FOR UPDATE");
-        $stock_stmt->execute([$current_unit_id, $material_id]);
-        $stock = (int)$stock_stmt->fetchColumn();
-
-        if ($stock < $quantity) {
-            $pdo->rollBack();
-            setFlash('danger', "พัสดุในห้องมีเพียง {$stock} ชิ้น ไม่เพียงพอต่อการนำไปใช้งาน ({$quantity} ชิ้น)");
-            handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
-        }
-
-        // 1. หักยอดออกจากห้องตนเอง
-        $deduct_stmt = $pdo->prepare("UPDATE unit_stocks SET quantity = quantity - ? WHERE unit_id = ? AND material_id = ?");
-        $deduct_stmt->execute([$quantity, $current_unit_id, $material_id]);
-
-        // 2. บันทึกประวัติการใช้ลงใน unit_usages
-        $log_stmt = $pdo->prepare("
-            INSERT INTO unit_usages (unit_id, material_id, quantity, used_by, patient_or_purpose, used_at, user_id)
-            VALUES (?, ?, ?, ?, ?, NOW(), ?)
-        ");
-        $log_stmt->execute([$current_unit_id, $material_id, $quantity, $used_by, $patient_or_purpose, $user_id]);
-
-        // 3. บันทึกประวัติการเคลื่อนไหว ออก
-        $desc = "เบิกใช้ในห้อง: " . ($patient_or_purpose ?: 'ใช้งานทั่วไป') . " (โดย {$used_by})";
-        logStockMovement($pdo, $material_id, $current_unit_id, 'out', $quantity, 'internal_usage', 'USE', $desc, $user_id);
-
-        $pdo->commit();
-        setFlash('success', "บันทึกนำพัสดุออกจากห้องไปใช้งานจำนวน {$quantity} ชิ้น เรียบร้อยแล้ว");
-    } catch (\PDOException $e) {
-        $pdo->rollBack();
-        setFlash('danger', "เกิดข้อผิดพลาดในการบันทึกการเบิกใช้: " . $e->getMessage());
+        verifyFormToken(); usageSchema($pdo);
+        $items=$action==='batch_internal_usage'?($_POST['items']??[]):[(string)($_POST['material_id']??0)=>($_POST['quantity']??0)];
+        if(!is_array($items))throw new RuntimeException('รายการไม่ถูกต้อง');
+        $purpose=trim((string)($_POST['patient_or_purpose']??$_POST['procedure']??''));
+        $no=createUsage($pdo,$_SESSION,$current_unit_id,$items,(string)($_POST['used_by']??$_SESSION['full_name']??''),(string)($_POST['tags']??''),$purpose,(string)($_POST['request_key']??''));
+        setFlash('success','บันทึกเบิกใช้สำเร็จ เลขใบ '.$no);
+    } catch(Throwable $e) {
+        if($e instanceof PDOException){error_log($e->getMessage());setFlash('danger','บันทึกไม่สำเร็จ กรุณาลองใหม่');}else{setFlash('danger',$e->getMessage());}
     }
-
-    handleRedirect("dashboard.php?unit_id=" . $current_unit_id . "#usages_tab", $redirect_to);
+    handleRedirect('usage_history.php?unit_id='.$current_unit_id);
 }
 
-// -------------------------------------------------------------
-// 4.1 สแกนบาร์โค้ดจ่ายเวชภัณฑ์ให้ผู้รับบริการ (คนไข้) โดยตรง
-// -------------------------------------------------------------
-if ($action === 'dispense_to_patient') {
-    $material_id   = (int)($_POST['material_id'] ?? 0);
-    $quantity      = (int)($_POST['quantity'] ?? 0);
-    $patient_hn    = trim($_POST['patient_hn'] ?? '');
-    $patient_name  = trim($_POST['patient_name'] ?? 'ผู้รับบริการ');
-    $bed_no        = trim($_POST['bed_no'] ?? '');
-    $procedure     = trim($_POST['procedure'] ?? '');
-    $used_by       = trim($_POST['used_by'] ?? $_SESSION['full_name']);
-
-    if ($material_id <= 0 || $quantity <= 0) {
-        setFlash('danger', 'กรุณาระบุรายการเวชภัณฑ์และจำนวนที่ใช้ให้ถูกต้อง');
-        handleRedirect("scan.php?unit_id=" . $current_unit_id, $redirect_to);
-    }
-
-    try {
-        $pdo->beginTransaction();
-
-        $stock_stmt = $pdo->prepare("SELECT quantity FROM unit_stocks WHERE unit_id = ? AND material_id = ? FOR UPDATE");
-        $stock_stmt->execute([$current_unit_id, $material_id]);
-        $stock = (int)$stock_stmt->fetchColumn();
-
-        if ($stock < $quantity) {
-            $pdo->rollBack();
-            setFlash('danger', "เวชภัณฑ์ในห้องพัสดุมีเพียง {$stock} หน่วย ไม่เพียงพอต่อการจ่ายให้คนไข้ ({$quantity} หน่วย)");
-            handleRedirect("scan.php?unit_id=" . $current_unit_id, $redirect_to);
-        }
-
-        // 1. ตัดสต็อกออกจากห้องตนเอง
-        $deduct_stmt = $pdo->prepare("UPDATE unit_stocks SET quantity = quantity - ? WHERE unit_id = ? AND material_id = ?");
-        $deduct_stmt->execute([$quantity, $current_unit_id, $material_id]);
-
-        // 2. บันทึกประวัติการจ่ายให้คนไข้ลงใน unit_usages
-        $purpose_text = "จ่ายให้คนไข้: {$patient_name} (HN: {$patient_hn})";
-        if (!empty($bed_no)) $purpose_text .= " เตียง: {$bed_no}";
-        if (!empty($procedure)) $purpose_text .= " หัตถการ: {$procedure}";
-
-        $mat_info = $pdo->query("SELECT lot_no, unit_price, supplier FROM materials WHERE material_id = {$material_id}")->fetch();
-        $lot_no = $mat_info['lot_no'] ?? null;
-        $unit_price = (float)($mat_info['unit_price'] ?? 0);
-        $supplier = $mat_info['supplier'] ?? '';
-
-        $log_stmt = $pdo->prepare("
-            INSERT INTO unit_usages (unit_id, material_id, patient_hn, patient_name, quantity, lot_no, used_by, patient_or_purpose, used_at, user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)
-        ");
-        $log_stmt->execute([$current_unit_id, $material_id, $patient_hn, $patient_name, $quantity, $lot_no, $used_by, $purpose_text, $user_id]);
-
-        // 3. บันทึกประวัติการเคลื่อนไหวสต็อก
-        logStockMovement($pdo, $material_id, $current_unit_id, 'out', $quantity, 'patient_dispense', $patient_hn, $purpose_text, $user_id, $unit_price, $supplier);
-
-        $pdo->commit();
-        setFlash('success', "สแกนจ่ายเวชภัณฑ์ให้คนไข้ HN: {$patient_hn} ({$patient_name}) จำนวน {$quantity} หน่วย เรียบร้อยแล้ว");
-    } catch (\PDOException $e) {
-        $pdo->rollBack();
-        setFlash('danger', "เกิดข้อผิดพลาดในการบันทึกจ่ายให้คนไข้: " . $e->getMessage());
-    }
-
-    handleRedirect("scan.php?unit_id=" . $current_unit_id, $redirect_to);
-}
-
-// -------------------------------------------------------------
-// 4.2 บันทึกการเบิกใช้พัสดุในห้องตนเองหลายรายการพร้อมกัน (Batch Multi-Item Room Usage)
-// -------------------------------------------------------------
-if ($action === 'batch_internal_usage') {
-    $used_by            = trim($_POST['used_by'] ?? $_SESSION['full_name']);
-    $patient_or_purpose = trim($_POST['patient_or_purpose'] ?? '');
-    $items              = $_POST['items'] ?? []; // Array [material_id => quantity]
-
-    if (empty($items) || !is_array($items)) {
-        setFlash('danger', 'กรุณาเลือกรายการพัสดุและระบุจำนวนที่ต้องการเบิกใช้งานอย่างน้อย 1 รายการ');
-        handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
-    }
-
-    try {
-        $pdo->beginTransaction();
-
-        $dispensed_count = 0;
-        $total_pieces    = 0;
-
-        foreach ($items as $material_id => $qty) {
-            $material_id = (int)$material_id;
-            $quantity    = (int)$qty;
-
-            if ($material_id <= 0 || $quantity <= 0) {
-                continue;
-            }
-
-            // ตรวจสอบสต็อกคงเหลือในห้องตนเอง
-            $stock_stmt = $pdo->prepare("SELECT quantity FROM unit_stocks WHERE unit_id = ? AND material_id = ? FOR UPDATE");
-            $stock_stmt->execute([$current_unit_id, $material_id]);
-            $stock = (int)$stock_stmt->fetchColumn();
-
-            if ($stock < $quantity) {
-                $mat_name = $pdo->query("SELECT material_name FROM materials WHERE material_id = {$material_id}")->fetchColumn();
-                $pdo->rollBack();
-                setFlash('danger', "พัสดุ [{$mat_name}] ในห้องมีเพียง {$stock} ชิ้น ไม่เพียงพอต่อการเบิกใช้ ({$quantity} ชิ้น)");
-                handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
-            }
-
-            // 1. หักยอดออกจากห้องตนเอง
-            $deduct_stmt = $pdo->prepare("UPDATE unit_stocks SET quantity = quantity - ? WHERE unit_id = ? AND material_id = ?");
-            $deduct_stmt->execute([$quantity, $current_unit_id, $material_id]);
-
-            // 2. บันทึกประวัติการใช้ลงใน unit_usages
-            $log_stmt = $pdo->prepare("
-                INSERT INTO unit_usages (unit_id, material_id, quantity, used_by, patient_or_purpose, used_at, user_id)
-                VALUES (?, ?, ?, ?, ?, NOW(), ?)
-            ");
-            $log_stmt->execute([$current_unit_id, $material_id, $quantity, $used_by, $patient_or_purpose, $user_id]);
-
-            // 3. บันทึกประวัติการเคลื่อนไหว ออก
-            $desc = "เบิกใช้ในห้อง: " . ($patient_or_purpose ?: 'ใช้งานทั่วไป') . " (โดย {$used_by})";
-            logStockMovement($pdo, $material_id, $current_unit_id, 'out', $quantity, 'internal_usage', 'USE', $desc, $user_id);
-
-            $dispensed_count++;
-            $total_pieces += $quantity;
-        }
-
-        if ($dispensed_count === 0) {
-            $pdo->rollBack();
-            setFlash('warning', 'ไม่มีรายการพัสดุที่ระบุจำนวนมากกว่า 0');
-            handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
-        }
-
-        $pdo->commit();
-        setFlash('success', "บันทึกเบิกใช้วัสดุในห้องสำเร็จ {$dispensed_count} รายการ (รวม {$total_pieces} ชิ้น) เรียบร้อยแล้ว");
-    } catch (\PDOException $e) {
-        $pdo->rollBack();
-        setFlash('danger', "เกิดข้อผิดพลาดในการบันทึกการเบิกใช้หลายรายการ: " . $e->getMessage());
-    }
-
-    handleRedirect("dashboard.php?unit_id=" . $current_unit_id . "#usages_tab", $redirect_to);
-}
-
-// -------------------------------------------------------------
-// 5. ส่งคำขอยืมพัสดุระหว่างหน่วยงาน (Request Borrow)
-// -------------------------------------------------------------
 if ($action === 'request_borrow') {
     $material_id    = (int)($_POST['material_id'] ?? 0);
     $lender_unit_id = (int)($_POST['lender_unit_id'] ?? 0);
