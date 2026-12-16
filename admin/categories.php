@@ -109,9 +109,6 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>จัดการหมวดหมู่วัสดุ | Super Admin โรงพยาบาลมหาสารคาม</title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -212,6 +209,10 @@ $flash = getFlash();
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -256,10 +257,8 @@ $flash = getFlash();
 
     <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 gap-3">
         <div>
-            <h2 class="h3 fw-bold mb-1 text-dark">
-                <i class="fa-solid fa-tags me-2 text-primary"></i> จัดการหมวดหมู่วัสดุและเวชภัณฑ์
-            </h2>
-            <p class="text-muted small mb-0">กำหนดหมวดหมู่สำหรับการจัดกลุ่มพัสดุและการค้นหาในโรงพยาบาลมหาสารคาม</p>
+            <h2 class="h3 fw-bold mb-1 text-dark">หมวดหมู่พัสดุ</h2>
+            <p class="text-muted small mb-0">จัดกลุ่มพัสดุเพื่อให้ค้นหาและออกรายงานได้สะดวก</p>
         </div>
         <button class="btn btn-success rounded-3 shadow-sm px-3" data-bs-toggle="modal" data-bs-target="#addCategoryModal">
             <i class="fa-solid fa-plus-circle me-1"></i> เพิ่มหมวดหมู่ใหม่

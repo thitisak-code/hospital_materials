@@ -16,9 +16,24 @@ $action = $_POST['action'] ?? '';
 $user_id = $_SESSION['user_id'];
 require_once __DIR__.'/../includes/usage_service.php';
 require_once __DIR__.'/../includes/request_security.php';
-try { $current_unit_id=usageUnit($_SESSION,$_POST['current_unit_id']??$_POST['unit_id']??null); }
-catch(RuntimeException $e) { http_response_code(403); exit(h($e->getMessage())); }
+// Central decisions check super_admin below. The requisition determines the receiving unit.
+if (!in_array($action, ['approve_requisition', 'reject_requisition'], true)) {
+    try {
+        $current_unit_id = usageUnit($_SESSION, $_POST['current_unit_id'] ?? $_POST['unit_id'] ?? null);
+    } catch (RuntimeException $e) {
+        http_response_code(403);
+        exit(h($e->getMessage()));
+    }
+}
 $redirect_to = $_POST['redirect_to'] ?? '';
+
+if (in_array($action, ['request_borrow','approve_borrow','reject_borrow','return_item'], true)) {
+    require_once __DIR__.'/../includes/borrow_availability.php';
+    if (!borrowAvailable($pdo)) {
+        setFlash('danger', BORROW_UNAVAILABLE);
+        handleRedirect('dashboard.php?unit_id='.(int)$current_unit_id.'#borrow_tabs', $redirect_to);
+    }
+}
 
 if (in_array($action,['approve_borrow','reject_borrow','return_item'],true) && $_SESSION['role']!=='super_admin') {
     $q=$pdo->prepare('SELECT * FROM item_borrows WHERE borrow_id=?');$q->execute([(int)($_POST['borrow_id']??0)]);$borrowScope=$q->fetch();
@@ -159,6 +174,11 @@ if ($action === 'approve_requisition') {
         }
 
         $req_unit_id = (int)$req['unit_id'];
+        if ($req_unit_id <= 1) {
+            $pdo->rollBack();
+            setFlash('danger', 'ใบขอเบิกไม่มีหน่วยงานผู้รับที่ถูกต้อง');
+            handleRedirect(BASE_URL . "/admin/dashboard.php", $redirect_to);
+        }
 
         $items_stmt = $pdo->prepare("SELECT * FROM requisition_items WHERE requisition_id = ? FOR UPDATE");
         $items_stmt->execute([$requisition_id]);
@@ -167,7 +187,12 @@ if ($action === 'approve_requisition') {
         foreach ($db_items as $d_item) {
             $item_id = $d_item['item_id'];
             $mat_id  = $d_item['material_id'];
-            $qty_app = isset($items[$item_id]) ? (int)$items[$item_id] : (int)$d_item['quantity_requested'];
+            $qty_app = filter_var($items[$item_id] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($qty_app === false) {
+                $pdo->rollBack();
+                setFlash('danger', 'กรุณาระบุจำนวนจ่ายเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไปให้ครบทุกรายการ');
+                handleRedirect(BASE_URL . "/admin/dashboard.php", $redirect_to);
+            }
 
             if ($qty_app > 0) {
                 // 1. ตรวจสอบสต็อกคลังกลาง
@@ -193,14 +218,13 @@ if ($action === 'approve_requisition') {
                 ");
                 $add_stmt->execute([$req_unit_id, $mat_id, $qty_app]);
 
-                // 4. อัปเดตจำนวนที่อนุมัติ
-                $up_item = $pdo->prepare("UPDATE requisition_items SET quantity_approved = ? WHERE item_id = ?");
-                $up_item->execute([$qty_app, $item_id]);
-
                 // 5. บันทึกประวัติการเคลื่อนไหว เข้า-ออก
                 logStockMovement($pdo, $mat_id, 1, 'out', $qty_app, 'requisition', $req['requisition_no'], "จ่ายให้ {$req['unit_name']}", $user_id);
                 logStockMovement($pdo, $mat_id, $req_unit_id, 'in', $qty_app, 'requisition', $req['requisition_no'], "รับเข้าห้องพัสดุจากคลังกลาง", $user_id);
             }
+            // Pending rows may already contain the requested quantity, even when nothing was issued.
+            $up_item = $pdo->prepare("UPDATE requisition_items SET quantity_approved = ? WHERE item_id = ?");
+            $up_item->execute([$qty_app, $item_id]);
         }
 
         // 6. ปรับสถานะใบเบิกเป็น completed

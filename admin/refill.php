@@ -191,9 +191,6 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ระบบ Refill เวชภัณฑ์จากคลังใหญ่ไปคลังย่อย | รพ.มหาสารคาม</title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -219,6 +216,10 @@ $flash = getFlash();
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -243,10 +244,8 @@ $flash = getFlash();
     <!-- Title & Action -->
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h3 class="fw-bold text-dark mb-1">
-                <i class="fa-solid fa-dolly text-teal me-2" style="color: #00796b;"></i>ศูนย์บริหารระบบ Refill เวชภัณฑ์
-            </h3>
-            <p class="text-muted small mb-0">ระบบตรวจจับเวชภัณฑ์ที่ใกล้หมดในแต่ละวอร์ด/แผนก และช่วยคลังใหญ่เติมสต็อกเชิงรุก (Push Refill)</p>
+            <h3 class="fw-bold text-dark mb-1">เติมพัสดุให้หน่วยงาน</h3>
+            <p class="text-muted small mb-0">ตรวจสอบพัสดุที่ถึงเกณฑ์ขั้นต่ำก่อนจ่ายจากคลังกลาง</p>
         </div>
 
         <button class="btn btn-success rounded-3 shadow-sm px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalManualRefill">

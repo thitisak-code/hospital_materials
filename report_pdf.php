@@ -9,90 +9,64 @@ require_once __DIR__ . '/vendor/autoload.php';
 checkAuth();
 
 $type   = $_GET['type'] ?? 'inventory'; // 'inventory', 'unit', 'borrows', 'requisition'
+if ($type === 'borrows') {
+    require_once __DIR__.'/includes/borrow_availability.php';
+    if (!borrowAvailable($pdo)) {
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=UTF-8');
+        exit(BORROW_UNAVAILABLE);
+    }
+}
 $unit_id = isset($_GET['unit_id']) ? (int)$_GET['unit_id'] : (int)($_SESSION['unit_id'] ?? 1);
 $req_id  = isset($_GET['req_id']) ? (int)$_GET['req_id'] : 0;
 
-// ตั้งค่า mPDF พร้อม TH Sarabun Font
-$defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
-$fontDirs = $defaultConfig['fontDir'];
-
-$defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
-$fontData = $defaultFontConfig['fontdata'];
-
-$customFontDir = __DIR__ . '/assets/fonts';
-$hasCustomFont = file_exists($customFontDir . '/THSarabunNew.ttf');
-
-$mpdfConfig = [
-    'mode'          => 'utf-8',
-    'format'        => 'A4',
-    'margin_left'   => 18,
-    'margin_right'  => 18,
-    'margin_top'    => 18,
-    'margin_bottom' => 18,
-    'margin_header' => 8,
-    'margin_footer' => 8,
-    'default_font_size' => 16,
-];
-
-if ($hasCustomFont) {
-    $mpdfConfig['fontDir'] = array_merge($fontDirs, [$customFontDir]);
-    $mpdfConfig['fontdata'] = $fontData + [
-        'thsarabun' => [
-            'R' => 'THSarabunNew.ttf',
-            'B' => 'THSarabunNew-Bold.ttf',
-        ]
-    ];
-    $mpdfConfig['default_font'] = 'thsarabun';
-} else {
-    $mpdfConfig['default_font'] = 'garuda';
-}
-
-$mpdf = new \Mpdf\Mpdf($mpdfConfig);
+require_once __DIR__.'/includes/thai_pdf.php';
+require_once __DIR__.'/includes/report_filter.php';
+$partial=false;
 
 // วันที่ปัจจุบันภาษาไทย
 $todayThai = thaiDate(date('Y-m-d H:i:s'), false);
 $printTimeThai = thaiDate(date('Y-m-d H:i:s'), true);
 
-$mpdf->SetFooter('โรงพยาบาลมหาสารคาม • หน้า {PAGENO}/{nbpg} • พิมพ์เมื่อ: ' . $printTimeThai);
+
 
 $stylesheet = '
 <style>
     body {
-        font-family: "thsarabun", "garuda", sans-serif;
+        font-family: hmsarabun;
         font-size: 16pt;
         color: #000000;
-        line-height: 1.25;
+        line-height: 1.08;
     }
     .memo-header {
         text-align: center;
         font-weight: bold;
         font-size: 26pt;
         margin-bottom: 5px;
-        letter-spacing: 1px;
     }
     .memo-meta {
         width: 100%;
         border-collapse: collapse;
-        margin-bottom: 12px;
+        margin-bottom: 5px;
         border-bottom: 1px solid #000;
         padding-bottom: 8px;
     }
     .memo-meta td {
-        padding: 3px 0;
+        padding: 1px 0;
         vertical-align: top;
         font-size: 16pt;
     }
     .table-data {
         width: 100%;
         border-collapse: collapse;
-        margin-top: 15px;
-        margin-bottom: 15px;
+        margin-top: 8px;
+        margin-bottom: 6px;
     }
     .table-data th, .table-data td {
         border: 1px solid #333333;
-        padding: 6px 8px;
+        padding: 3px 4px;
         font-size: 14pt;
-        line-height: 1.2;
+        line-height: 1.05;
     }
     .table-data th {
         background-color: #f2f2f2;
@@ -104,14 +78,14 @@ $stylesheet = '
     .fw-bold { font-weight: bold; }
     .signature-container {
         width: 100%;
-        margin-top: 25px;
+        margin-top: 12px;
         page-break-inside: avoid;
     }
     .signature-box {
         text-align: center;
         width: 48%;
         font-size: 15pt;
-        line-height: 1.4;
+        line-height: 1.12;
     }
 </style>
 ';
@@ -128,6 +102,7 @@ if ($type === 'inventory') {
         LEFT JOIN unit_stocks us ON m.material_id = us.material_id AND us.unit_id = 1
         ORDER BY m.material_id ASC
     ")->fetchAll();
+    $materials = filterReportRows($materials, $type, $partial);
 
     $total_qty = 0;
     foreach ($materials as $m) $total_qty += (int)$m['central_stock'];
@@ -138,12 +113,9 @@ if ($type === 'inventory') {
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td style="width: 50%;"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td>
-            <td style="width: 50%;"><strong>ที่:</strong> ' . $doc_number . '</td>
-        </tr>
-        <tr>
-            <td><strong>วันที่:</strong> ' . $todayThai . '</td>
-            <td><strong>เรื่อง:</strong> รายงานสรุปสถานะพัสดุและเวชภัณฑ์คงคลังกลาง</td>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td></tr>
+        <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
+        <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปสถานะพัสดุและเวชภัณฑ์คงคลังกลาง</td>
         </tr>
         <tr>
             <td colspan="2"><strong>เรียน:</strong> ผู้อำนวยการโรงพยาบาลมหาสารคาม</td>
@@ -157,9 +129,9 @@ if ($type === 'inventory') {
     <table class="table-data">
         <thead>
             <tr>
-                <th style="width: 6%;">ลำดับ</th>
-                <th style="width: 15%;">รหัสพัสดุ</th>
-                <th style="width: 35%;">รายการพัสดุ / เวชภัณฑ์</th>
+                <th style="width: 7%;">ลำดับ</th>
+                <th style="width: 13%;">รหัสพัสดุ</th>
+                <th style="width: 36%;">รายการพัสดุ / เวชภัณฑ์</th>
                 <th style="width: 18%;">หมวดหมู่</th>
                 <th style="width: 12%;">หน่วยนับ</th>
                 <th style="width: 14%;">ยอดคงคลัง</th>
@@ -176,7 +148,7 @@ if ($type === 'inventory') {
         $html .= '
             <tr>
                 <td class="text-center">' . $i++ . '</td>
-                <td class="text-center font-monospace">' . h($item['material_code']) . '</td>
+                <td class="text-center">' . h($item['material_code']) . '</td>
                 <td>' . h($item['material_name']) . '</td>
                 <td>' . h($item['category']) . '</td>
                 <td class="text-center">' . h($item['unit_unit']) . '</td>
@@ -204,7 +176,7 @@ if ($type === 'inventory') {
                 [ &nbsp; ] ทราบ / เห็นชอบ<br><br>
                 ลงชื่อ..............................................................<br>
                 ( นายแพทย์เชี่ยวชาญ )<br>
-                ตำแหน่ง ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
@@ -227,6 +199,7 @@ elseif ($type === 'unit') {
     ");
     $materials->execute([$unit_id]);
     $items = $materials->fetchAll();
+    $items = filterReportRows($items, $type, $partial);
 
     $total_qty = 0;
     foreach ($items as $item) $total_qty += (int)$item['unit_stock'];
@@ -237,12 +210,9 @@ elseif ($type === 'unit') {
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td style="width: 50%;"><strong>ส่วนราชการ:</strong> ' . h($unit['unit_name']) . ' โรงพยาบาลมหาสารคาม</td>
-            <td style="width: 50%;"><strong>ที่:</strong> ' . $doc_number . '</td>
-        </tr>
-        <tr>
-            <td><strong>วันที่:</strong> ' . $todayThai . '</td>
-            <td><strong>เรื่อง:</strong> รายงานสรุปยอดพัสดุและเวชภัณฑ์ประจำห้องหน่วยงาน</td>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($unit['unit_name']) . ' โรงพยาบาลมหาสารคาม</td></tr>
+        <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
+        <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปยอดพัสดุและเวชภัณฑ์ประจำห้องหน่วยงาน</td>
         </tr>
         <tr>
             <td colspan="2"><strong>เรียน:</strong> หัวหน้ากลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม</td>
@@ -275,7 +245,7 @@ elseif ($type === 'unit') {
         $html .= '
             <tr>
                 <td class="text-center">' . $i++ . '</td>
-                <td class="text-center font-monospace">' . h($item['material_code']) . '</td>
+                <td class="text-center">' . h($item['material_code']) . '</td>
                 <td>' . h($item['material_name']) . '</td>
                 <td class="text-center">' . number_format($min) . '</td>
                 <td class="text-center">' . h($item['unit_unit']) . '</td>
@@ -379,7 +349,7 @@ elseif ($type === 'requisition') {
             <tr>
                 <th style="width: 7%;">ลำดับ</th>
                 <th style="width: 18%;">รหัสพัสดุ</th>
-                <th style="width: 40%;">รายการพัสดุ / เวชภัณฑ์</th>
+                <th style="width: 39%;">รายการพัสดุ / เวชภัณฑ์</th>
                 <th style="width: 15%;">จำนวนขอเบิก</th>
                 <th style="width: 10%;">หน่วยนับ</th>
                 <th style="width: 10%;">จำนวนจ่าย</th>
@@ -398,7 +368,7 @@ elseif ($type === 'requisition') {
         $html .= '
             <tr>
                 <td class="text-center">' . $i++ . '</td>
-                <td class="text-center font-monospace">' . h($item['material_code']) . '</td>
+                <td class="text-center">' . h($item['material_code']) . '</td>
                 <td>' . h($item['material_name']) . '</td>
                 <td class="text-center fw-bold">' . number_format($item['quantity_requested']) . '</td>
                 <td class="text-center">' . h($item['unit_unit']) . '</td>
@@ -416,7 +386,7 @@ elseif ($type === 'requisition') {
         </tbody>
     </table>
 
-    <table class="signature-container" style="margin-top: 15px;">
+    <table class="signature-container" style="margin-top: 8px;">
         <tr>
             <td class="signature-box" style="width: 25%; font-size: 13pt;">
                 (๑) ผู้ขอเบิก<br><br>
@@ -461,6 +431,7 @@ elseif ($type === 'borrows') {
         JOIN units u_l ON b.lender_unit_id = u_l.unit_id
         ORDER BY b.borrow_id DESC
     ")->fetchAll();
+    $borrows = filterReportRows($borrows, $type, $partial);
 
     $doc_number = "มค ๐๐๓๒.๓๐๑/ว " . rand(100, 999);
 
@@ -468,12 +439,9 @@ elseif ($type === 'borrows') {
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td style="width: 50%;"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td>
-            <td style="width: 50%;"><strong>ที่:</strong> ' . $doc_number . '</td>
-        </tr>
-        <tr>
-            <td><strong>วันที่:</strong> ' . $todayThai . '</td>
-            <td><strong>เรื่อง:</strong> รายงานสรุปประวัติการยืม-คืนพัสดุและเวชภัณฑ์ระหว่างหน่วยงาน</td>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td></tr>
+        <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
+        <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปประวัติการยืม-คืนพัสดุและเวชภัณฑ์ระหว่างหน่วยงาน</td>
         </tr>
         <tr>
             <td colspan="2"><strong>เรียน:</strong> ผู้อำนวยการโรงพยาบาลมหาสารคาม</td>
@@ -503,7 +471,7 @@ elseif ($type === 'borrows') {
 
         $html .= '
             <tr>
-                <td class="text-center font-monospace">#BR-' . str_pad($b['borrow_id'], 4, '0', STR_PAD_LEFT) . '</td>
+                <td class="text-center">#BR-' . str_pad($b['borrow_id'], 4, '0', STR_PAD_LEFT) . '</td>
                 <td class="text-center">' . thaiDate($b['borrow_date'], false) . '</td>
                 <td>' . h($b['borrower_name']) . '</td>
                 <td>' . h($b['lender_name']) . '</td>
@@ -529,7 +497,7 @@ elseif ($type === 'borrows') {
                 [ &nbsp; ] ทราบ<br><br>
                 ลงชื่อ..............................................................<br>
                 ( นายแพทย์เชี่ยวชาญ )<br>
-                ตำแหน่ง ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
@@ -561,6 +529,7 @@ elseif ($type === 'valuation') {
         ORDER BY u.unit_id ASC
     ";
     $valuation_reports = $pdo->query($val_sql)->fetchAll();
+    $valuation_reports = filterReportRows($valuation_reports, $type, $partial);
 
     $tot_inv = 0; $tot_in = 0; $tot_out = 0;
     foreach ($valuation_reports as $vr) {
@@ -603,7 +572,7 @@ elseif ($type === 'valuation') {
     foreach ($valuation_reports as $vr) {
         $html .= '
             <tr>
-                <td class="text-center font-monospace">' . h($vr['unit_code']) . '</td>
+                <td class="text-center">' . h($vr['unit_code']) . '</td>
                 <td>' . h($vr['unit_name']) . ($vr['unit_id'] == 1 ? ' <strong>(คลังใหญ่)</strong>' : '') . '</td>
                 <td style="text-align: right;">' . number_format($vr['current_inventory_value'], 2) . '</td>
                 <td style="text-align: right;">' . number_format($vr['period_in_value'], 2) . '</td>
@@ -633,13 +602,18 @@ elseif ($type === 'valuation') {
                 [ &nbsp; ] ทราบ<br><br>
                 ลงชื่อ..............................................................<br>
                 ( นายแพทย์เชี่ยวชาญ )<br>
-                ตำแหน่ง ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
     </table>';
 }
 
+$mpdf = hospitalPdf($type==='borrows'?'A4-L':'A4');
+$mpdf->SetFooter('โรงพยาบาลมหาสารคาม – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
+if ($partial) {
+    $html=str_replace('<table class="table-data">','<div style="font-size:13pt">เฉพาะรายการที่เลือก</div><table class="table-data">',$html);
+}
 $fullHtml = $stylesheet . $html;
 $mpdf->WriteHTML($fullHtml);
 

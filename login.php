@@ -5,8 +5,14 @@
  */
 require_once __DIR__ . '/config.php';
 
+// Return only to the local material scanner, never to a supplied redirect URL.
+$scanCode = is_string($_GET['scan_code'] ?? null) ? trim($_GET['scan_code']) : '';
+$scanPath = $scanCode !== '' && mb_strlen($scanCode)<=100
+    ? BASE_URL.'/unit/scan.php?code='.rawurlencode($scanCode) : null;
+
 // หากเข้าสู่ระบบอยู่แล้ว ให้ Redirect ไปยังหน้า Dashboard ตามสิทธิ์
 if (isset($_SESSION['user_id'])) {
+    if ($scanPath) { header('Location: '.$scanPath); exit; }
     if ($_SESSION['role'] === 'super_admin') {
         header("Location: " . BASE_URL . "/admin/dashboard.php");
     } else {
@@ -82,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             // Redirect แยกสิทธิ์ทันที
+            if ($scanPath) { header('Location: '.$scanPath); exit; }
             if ($user['role'] === 'super_admin') {
                 header("Location: " . BASE_URL . "/admin/dashboard.php");
             } else {
@@ -99,135 +106,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>เข้าสู่ระบบ | ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม</title>
+    <?php
+    require_once __DIR__.'/includes/ui_icons.php';
+    $loginHospital=getSetting('hospital_name','โรงพยาบาลมหาสารคาม');
+    $loginLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
+    if (!preg_match('~^https?://~i',$loginLogo)) $loginLogo=BASE_URL.'/'.ltrim($loginLogo,'/');
+    ?>
+    <title>เข้าสู่ระบบ | <?= h($loginHospital) ?></title>
     <!-- Google Fonts: Sarabun & Prompt -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <style>
-        :root {
-            --mhk-primary: #00796b;
-            --mhk-primary-dark: #004d40;
-            --mhk-primary-light: #e0f2f1;
-            --mhk-accent: #0288d1;
-        }
-        body {
-            font-family: 'Sarabun', sans-serif;
-            background: linear-gradient(135deg, #e0f2f1 0%, #bbdefb 50%, #f5f5f5 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0;
-            padding: 20px 10px;
-        }
-        .login-card {
-            background: #ffffff;
-            border-radius: 20px;
-            box-shadow: 0 15px 35px rgba(0, 77, 64, 0.12);
-            overflow: hidden;
-            width: 100%;
-            max-width: 480px;
-            border: 1px solid rgba(0, 121, 107, 0.1);
-            transition: all 0.3s ease;
-        }
-        .login-header {
-            background: linear-gradient(135deg, var(--mhk-primary) 0%, var(--mhk-primary-dark) 100%);
-            color: white;
-            padding: 35px 25px 25px;
-            text-align: center;
-            position: relative;
-        }
-        .hospital-icon-wrapper {
-            width: 75px;
-            height: 75px;
-            background: rgba(255, 255, 255, 0.18);
-            backdrop-filter: blur(5px);
-            border: 2px solid rgba(255, 255, 255, 0.3);
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 12px;
-            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
-        }
-        .login-title {
-            font-family: 'Prompt', sans-serif;
-            font-weight: 600;
-            font-size: 1.35rem;
-            margin-bottom: 4px;
-            letter-spacing: -0.3px;
-        }
-        .login-subtitle {
-            font-size: 0.9rem;
-            opacity: 0.9;
-            margin-bottom: 0;
-        }
-        .login-body {
-            padding: 30px 30px 25px;
-        }
-        .form-floating > .form-control:focus ~ label,
-        .form-floating > .form-control:not(:placeholder-shown) ~ label {
-            color: var(--mhk-primary);
-        }
-        .form-control:focus {
-            border-color: var(--mhk-primary);
-            box-shadow: 0 0 0 0.25rem rgba(0, 121, 107, 0.2);
-        }
-        .btn-mhk {
-            background: linear-gradient(135deg, var(--mhk-primary) 0%, var(--mhk-primary-dark) 100%);
-            color: #ffffff;
-            font-family: 'Prompt', sans-serif;
-            font-weight: 500;
-            padding: 12px;
-            border-radius: 12px;
-            border: none;
-            transition: all 0.2s ease;
-        }
-        .btn-mhk:hover {
-            background: linear-gradient(135deg, var(--mhk-primary-dark) 0%, #00251a 100%);
-            color: #ffffff;
-            box-shadow: 0 6px 15px rgba(0, 77, 64, 0.25);
-            transform: translateY(-1px);
-        }
-        .test-accounts-box {
-            background: #f8fafc;
-            border: 1px dashed #cbd5e1;
-            border-radius: 12px;
-            padding: 12px 15px;
-            font-size: 0.85rem;
-        }
-        .quick-fill-btn {
-            font-size: 0.78rem;
-            padding: 3px 8px;
-            border-radius: 6px;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-    </style>
+    <link rel="stylesheet" href="<?= BASE_URL ?>/assets/login.css?v=1">
+<link rel="stylesheet" href="assets/typography.css?v=1">
+<link rel="stylesheet" href="assets/print-thai.css?v=2">
 </head>
 <body>
-
 <?php renderLoadingScreen(); ?>
-
-<div class="login-card">
-    <!-- Header -->
-    <div class="login-header">
-        <div class="hospital-icon-wrapper">
-            <img src="<?= BASE_URL . '/' . ltrim(h(getSetting('hospital_logo', 'assets/img/logo.svg')), '/') ?>" alt="Hospital Logo" style="width: 44px; height: 44px; object-fit: contain;">
+<main class="login-card">
+    <section class="login-intro">
+        <div class="login-brand"><img src="<?= h($loginLogo) ?>" width="52" height="52" alt=""><span><?= h($loginHospital) ?></span></div>
+        <div class="login-copy">
+            <div class="login-kicker">Hospital Materials</div>
+            <h1>ระบบบริหารพัสดุ<br>และเวชภัณฑ์</h1>
+            <p>สำหรับเจ้าหน้าที่คลังกลางและหน่วยงาน</p>
         </div>
-        <h1 class="login-title"><?= h(getSetting('hospital_name', 'โรงพยาบาลมหาสารคาม')) ?></h1>
-        <p class="login-subtitle">
-            <i class="fa-solid fa-boxes-stacked me-1"></i> ระบบจัดการวัสดุและคลังเวชภัณฑ์
-        </p>
-    </div>
-
-    <!-- Body Form -->
-    <div class="login-body">
+        <div class="login-symbols" aria-hidden="true">
+            <?= uiIcon('box') ?><span></span><?= uiIcon('qr') ?><span></span><?= uiIcon('hospital') ?>
+        </div>
+    </section>
+    <section class="login-body">
+        <h2>เข้าสู่ระบบ</h2>
+        <p class="login-help"><?= $scanPath?'เข้าสู่ระบบเพื่อเบิกพัสดุจากรหัสที่สแกน':'ใช้บัญชีเจ้าหน้าที่ของโรงพยาบาล' ?></p>
         <?php if (!empty($error_message)): ?>
             <div class="alert alert-danger d-flex align-items-center py-2 px-3 mb-3 border-0 rounded-3 shadow-sm" role="alert">
                 <i class="fa-solid fa-circle-exclamation me-2 fa-lg text-danger"></i>
@@ -242,46 +153,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
 
-        <form method="POST" action="" autocomplete="off">
-            <!-- Username Input -->
-            <div class="form-floating mb-3">
-                <input type="text" name="username" id="username" class="form-control rounded-3" 
-                       placeholder="ชื่อผู้ใช้งาน" required autofocus 
-                       value="<?= isset($_POST['username']) ? h($_POST['username']) : '' ?>">
-                <label for="username">
-                    <i class="fa-solid fa-user me-1 text-secondary"></i> ชื่อผู้ใช้งาน (Username)
-                </label>
+        <form method="POST" action="">
+            <label for="username">ชื่อผู้ใช้งาน</label>
+            <input name="username" id="username" class="form-control" autocomplete="username"
+                required autofocus value="<?= h($_POST['username']??'') ?>" placeholder="ระบุชื่อผู้ใช้งาน">
+            <label for="password">รหัสผ่าน</label>
+            <div class="login-password">
+                <input type="password" name="password" id="password" class="form-control" autocomplete="current-password" placeholder="ระบุรหัสผ่าน" required>
+                <button type="button" id="togglePassword" aria-label="แสดงรหัสผ่าน" aria-pressed="false" title="แสดงรหัสผ่าน"><?= uiIcon('eye') ?></button>
             </div>
-
-            <!-- Password Input -->
-            <div class="form-floating mb-3 position-relative">
-                <input type="password" name="password" id="password" class="form-control rounded-3" 
-                       placeholder="รหัสผ่าน" required>
-                <label for="password">
-                    <i class="fa-solid fa-lock me-1 text-secondary"></i> รหัสผ่าน (Password)
-                </label>
-                <button type="button" class="btn btn-link position-absolute end-0 top-50 translate-middle-y text-secondary me-2 text-decoration-none" 
-                        onclick="togglePassword()" title="แสดง/ซ่อนรหัสผ่าน" style="z-index: 5;">
-                    <i class="fa-solid fa-eye" id="toggleIcon"></i>
-                </button>
-            </div>
-
-            <!-- Remember Me Checkbox -->
-            <div class="form-check mb-4 d-flex align-items-center justify-content-between">
-                <div>
-                    <input class="form-check-input" type="checkbox" name="remember_me" id="remember_me" checked>
-                    <label class="form-check-label text-secondary small select-none" for="remember_me">
-                        จดจำการเข้าสู่ระบบไว้ (Cookie 30 วัน)
-                    </label>
-                </div>
-            </div>
-
-            <!-- Submit Button -->
-            <button type="submit" class="btn btn-mhk w-100 mb-3 shadow-sm">
-                <i class="fa-solid fa-right-to-bracket me-2"></i> เข้าสู่ระบบ
-            </button>
+            <label class="remember"><input class="form-check-input" type="checkbox" name="remember_me" id="remember_me" checked> จดจำการเข้าสู่ระบบ 30 วัน</label>
+            <button type="submit" class="login-submit">เข้าสู่ระบบ <span aria-hidden="true">→</span></button>
         </form>
-
+        <?php if (in_array($_SERVER['REMOTE_ADDR']??'', ['127.0.0.1','::1'],true)): ?>
+        <details class="local-logins"><summary>บัญชีทดสอบสำหรับเครื่องนี้</summary>
         <!-- Quick Fill Helper for Testing -->
         <div class="test-accounts-box mt-3 text-secondary">
             <div class="d-flex align-items-center justify-content-between mb-2">
@@ -304,31 +189,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         </div>
 
-        <div class="text-center text-muted small mt-3">
-            <small>© โรงพยาบาลมหาสารคาม • Mahasarakham Hospital</small>
-        </div>
-    </div>
-</div>
-
-<!-- Bootstrap 5 JS -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+        </details>
+        <?php endif ?>
+    </section>
+</main>
 <script>
-    // สลับการแสดง/ซ่อนรหัสผ่าน
-    function togglePassword() {
-        const passwordInput = document.getElementById('password');
-        const toggleIcon = document.getElementById('toggleIcon');
-        if (passwordInput.type === 'password') {
-            passwordInput.type = 'text';
-            toggleIcon.classList.remove('fa-eye');
-            toggleIcon.classList.add('fa-eye-slash');
-        } else {
-            passwordInput.type = 'password';
-            toggleIcon.classList.remove('fa-eye-slash');
-            toggleIcon.classList.add('fa-eye');
-        }
-    }
-
-    // ฟังก์ชันช่วยคลิกกรอกบัญชีทดสอบอัตโนมัติ
+    const visibilityButton = document.getElementById('togglePassword');
+    visibilityButton.onclick = () => {
+        const field = document.getElementById('password');
+        const show = field.type === 'password';
+        field.type = show?'text':'password';
+        visibilityButton.setAttribute('aria-pressed',String(show));
+        visibilityButton.title = show?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน';
+        visibilityButton.setAttribute('aria-label',visibilityButton.title);
+    };
     function fillLogin(user, pass) {
         document.getElementById('username').value = user;
         document.getElementById('password').value = pass;

@@ -7,11 +7,28 @@
 require_once __DIR__ . '/../config.php';
 checkAuth('super_admin');
 
+require_once __DIR__.'/../includes/request_security.php';
+require_once __DIR__.'/../includes/material_photo.php';
+
 $central_unit_id = 1; // คลังพัสดุและเวชภัณฑ์กลาง
 
 // จัดการการส่งฟอร์ม (POST Request Actions)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+
+    if (in_array($action,['add_material','edit_material'],true)) {
+        try {
+            verifyFormToken();
+            $photo=preparePhoto($_FILES['photo']??[]);
+            if (!empty($photoUnavailable) && ($photo!==null || isset($_POST['remove_photo']))) {
+                throw new DomainException('ยังไม่สามารถจัดเก็บรูปได้ กรุณาตรวจตาราง material_photos');
+            }
+        } catch (DomainException|RuntimeException $e) {
+            setFlash('danger',$e->getMessage());
+            header('Location: dashboard.php');
+            exit;
+        }
+    }
 
     // 1. เพิ่มรายการวัสดุใหม่เข้าระบบ
     if ($action === 'add_material') {
@@ -38,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ");
                 $stmt->execute([$material_code, $barcode, $material_name, $category, $unit_unit, $unit_price, $supplier, $lot_no, $exp_date, $min_stock, $description]);
                 $new_material_id = $pdo->lastInsertId();
+                savePhoto($pdo,(int)$new_material_id,$photo);
 
                 // บันทึกสต็อกเริ่มต้นลงในคลังกลาง (Unit ID = 1)
                 $stock_stmt = $pdo->prepare("
@@ -83,13 +101,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $description   = trim($_POST['description'] ?? '');
 
         if ($material_id > 0 && !empty($material_name)) {
-            $stmt = $pdo->prepare("
-                UPDATE materials 
-                SET barcode = ?, material_name = ?, category = ?, unit_unit = ?, unit_price = ?, supplier = ?, lot_no = ?, exp_date = ?, min_stock = ?, description = ?
-                WHERE material_id = ?
-            ");
-            $stmt->execute([$barcode, $material_name, $category, $unit_unit, $unit_price, $supplier, $lot_no, $exp_date, $min_stock, $description, $material_id]);
-            setFlash('success', "อัปเดตข้อมูลพัสดุเรียบร้อยแล้ว");
+            try {
+                $pdo->beginTransaction();
+                $stmt = $pdo->prepare("
+                    UPDATE materials
+                    SET barcode = ?, material_name = ?, category = ?, unit_unit = ?, unit_price = ?, supplier = ?, lot_no = ?, exp_date = ?, min_stock = ?, description = ?
+                    WHERE material_id = ?
+                ");
+                $stmt->execute([$barcode, $material_name, $category, $unit_unit, $unit_price, $supplier, $lot_no, $exp_date, $min_stock, $description, $material_id]);
+                savePhoto($pdo,$material_id,$photo,isset($_POST['remove_photo']));
+                $pdo->commit();
+                setFlash('success', "อัปเดตข้อมูลพัสดุเรียบร้อยแล้ว");
+            } catch (PDOException $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                error_log($e->getMessage());
+                setFlash('danger','บันทึกข้อมูลและรูปพัสดุไม่สำเร็จ');
+            }
         }
         header("Location: dashboard.php");
         exit;
@@ -172,7 +199,6 @@ $stats = [
         LEFT JOIN unit_stocks us ON m.material_id = us.material_id AND us.unit_id = {$central_unit_id}
         WHERE COALESCE(us.quantity, 0) <= m.min_stock
     ")->fetchColumn(),
-    'pending_borrows' => $pdo->query("SELECT COUNT(*) FROM item_borrows WHERE status = 'pending'")->fetchColumn(),
 ];
 
 // ดึงรายการวัสดุและยอดสต็อกในคลังกลาง
@@ -183,13 +209,15 @@ $materials_stmt = $pdo->query("
     ORDER BY m.material_id DESC
 ");
 $materials = $materials_stmt->fetchAll();
+if (empty($photoUnavailable)) markMaterialPhotos($pdo,$materials);
+
 
 // ดึงรายการใบขอเบิกพัสดุจากทุกหน่วยงาน (Requisitions)
 $reqs_stmt = $pdo->query("
     SELECT r.*, u.unit_name, u.unit_code, usr.full_name AS requester_name,
            u_app.full_name AS approver_name,
            COUNT(ri.item_id) AS total_items,
-           SUM(ri.quantity_requested) AS total_quantity_req
+           SUM(ri.quantity_requested) AS total_quantity_req, SUM(ri.quantity_approved) AS total_quantity_paid
     FROM requisitions r
     JOIN units u ON r.unit_id = u.unit_id
     JOIN users usr ON r.user_id = usr.user_id
@@ -214,20 +242,6 @@ foreach ($requisitions as $rq) {
     }
 }
 
-// ดึงรายการยืม-คืนระหว่างหน่วยงานทั้งหมดในโรงพยาบาล
-$borrows_stmt = $pdo->query("
-    SELECT b.*, 
-           m.material_code, m.material_name, m.unit_unit,
-           u_borrower.unit_name AS borrower_name, u_borrower.unit_code AS borrower_code,
-           u_lender.unit_name AS lender_name, u_lender.unit_code AS lender_code
-    FROM item_borrows b
-    JOIN materials m ON b.material_id = m.material_id
-    JOIN units u_borrower ON b.borrower_unit_id = u_borrower.unit_id
-    JOIN units u_lender ON b.lender_unit_id = u_lender.unit_id
-    ORDER BY b.borrow_id DESC
-");
-$borrows = $borrows_stmt->fetchAll();
-
 $flash = getFlash();
 ?>
 <!DOCTYPE html>
@@ -237,9 +251,6 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>คลังใหญ่ (Super Admin) | ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม</title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -399,8 +410,10 @@ $flash = getFlash();
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261104">
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261104" defer></script>
-<link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261104">
-<script src="<?= BASE_URL ?>/assets/app.js?v=20261104" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -412,8 +425,8 @@ $flash = getFlash();
 <!-- Mobile Bottom Navigation Bar (เมนูด้านล่างสำหรับโทรศัพท์มือถือ Super Admin) -->
 <nav class="mobile-bottom-nav d-lg-none">
     <!-- 1. คลังกลาง -->
-    <a href="#materialsTable" class="bottom-nav-item active">
-        <i class="fa-solid fa-warehouse"></i>
+    <a href="#inventory" class="bottom-nav-item active">
+        <?= uiIcon('hospital') ?>
         <span>คลังกลาง</span>
     </a>
 
@@ -422,25 +435,25 @@ $flash = getFlash();
         <?php if ($stats['pending_reqs'] > 0): ?>
             <span class="bottom-nav-badge"><?= $stats['pending_reqs'] ?></span>
         <?php endif; ?>
-        <i class="fa-solid fa-file-invoice"></i>
+        <?= uiIcon('file') ?>
         <span>ใบขอเบิก</span>
     </a>
 
     <!-- 3. สแกน QR ตรวจรับด่วน (ปุ่มลอยตรงกลาง) -->
     <a href="scan_approve.php" class="bottom-nav-scan-btn shadow" title="สแกน QR Code ตรวจรับ">
-        <i class="fa-solid fa-qrcode"></i>
+        <?= uiIcon('qr') ?>
     </a>
 
     <!-- 4. พิมพ์ QR พัสดุ -->
     <button type="button" class="bottom-nav-item text-dark" onclick="openBatchQrModal()">
         <span id="mobileAdminQrBadge" class="bottom-nav-badge d-none">0</span>
-        <i class="fa-solid fa-print"></i>
+        <?= uiIcon('print') ?>
         <span>พิมพ์ QR</span>
     </button>
 
     <!-- 5. เมนูรวม / จัดการระบบ -->
     <button type="button" class="bottom-nav-item" data-bs-toggle="offcanvas" data-bs-target="#adminMobileMenu">
-        <i class="fa-solid fa-bars"></i>
+        <?= uiIcon('menu') ?>
         <span>เมนู</span>
     </button>
 </nav>
@@ -456,131 +469,65 @@ $flash = getFlash();
         </div>
     <?php endif; ?>
 
-    <!-- Header Actions Banner -->
-    <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 gap-3">
+    <header class="hm-page-title">
         <div>
-            <h2 class="h3 fw-bold mb-1 text-dark">
-                <i class="fa-solid fa-cubes-stacked me-2 text-success"></i> ภาพรวมคลังพัสดุและเวชภัณฑ์กลาง
-            </h2>
-            <p class="text-muted small mb-0">
-                ควบคุมบัญชีพัสดุกลาง, อนุมัติใบเบิกหลายรายการ (Multi-item) ผ่านเว็บหรือสแกน QR, จัดการหน่วยงาน และหมวดหมู่
-            </p>
+            <h1>ภาพรวมคลังกลาง</h1>
+            <p>ติดตามใบขอเบิกและยอดคงเหลือของพัสดุและเวชภัณฑ์</p>
         </div>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="scan_approve.php" class="btn btn-warning rounded-3 shadow-sm px-3 fw-semibold">
-                <i class="fa-solid fa-qrcode me-1"></i> สแกน QR อนุมัติใบเบิก
-            </a>
-            <button class="btn btn-success rounded-3 shadow-sm px-3" data-bs-toggle="modal" data-bs-target="#addMaterialModal">
-                <i class="fa-solid fa-plus-circle me-1"></i> เพิ่มวัสดุใหม่
-            </button>
+        <div class="hm-actions">
+            <a href="scan_approve.php" class="btn btn-outline-success"><?= uiIcon('qr') ?> สแกนใบเบิก</a>
+            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addMaterialModal"><?= uiIcon('plus') ?> เพิ่มพัสดุ</button>
         </div>
-    </div>
-
-    <!-- Stats Cards Row -->
-    <div class="row g-2 g-md-3 mb-4">
-        <!-- ใบขอเบิกค้างอนุมัติ -->
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3 h-100 bg-white border-start border-4 border-warning">
-                <div class="d-flex align-items-center">
-                    <div class="stat-icon bg-warning bg-opacity-10 text-warning me-2 me-md-3 d-none d-sm-inline-flex">
-                        <i class="fa-solid fa-file-invoice fa-xl"></i>
-                    </div>
-                    <div>
-                        <span class="text-muted small d-block fs-7">ใบขอเบิกค้างอนุมัติ</span>
-                        <h3 class="fw-bold mb-0 text-dark fs-4 fs-md-3"><?= number_format($stats['pending_reqs']) ?> <small class="fs-7 text-muted fw-normal">ฉบับ</small></h3>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- รายการวัสดุทั้งหมด -->
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3 h-100 bg-white">
-                <div class="d-flex align-items-center">
-                    <div class="stat-icon bg-primary bg-opacity-10 text-primary me-2 me-md-3 d-none d-sm-inline-flex">
-                        <i class="fa-solid fa-box-open fa-xl"></i>
-                    </div>
-                    <div>
-                        <span class="text-muted small d-block fs-7">รายการวัสดุในระบบ</span>
-                        <h3 class="fw-bold mb-0 text-dark fs-4 fs-md-3"><?= number_format($stats['total_materials']) ?> <small class="fs-7 text-muted fw-normal">รายการ</small></h3>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- หน่วยงานทั้งหมด -->
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3 h-100 bg-white">
-                <div class="d-flex align-items-center">
-                    <div class="stat-icon bg-info bg-opacity-10 text-info me-2 me-md-3 d-none d-sm-inline-flex">
-                        <i class="fa-solid fa-hospital fa-xl"></i>
-                    </div>
-                    <div>
-                        <span class="text-muted small d-block fs-7">หน่วยงาน / แผนก</span>
-                        <h3 class="fw-bold mb-0 text-dark fs-4 fs-md-3"><?= number_format($stats['total_units']) ?> <small class="fs-7 text-muted fw-normal">หน่วย</small></h3>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- คลังกลางใกล้หมด -->
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3 h-100 bg-white border-start border-4 border-danger">
-                <div class="d-flex align-items-center">
-                    <div class="stat-icon bg-danger bg-opacity-10 text-danger me-2 me-md-3 d-none d-sm-inline-flex">
-                        <i class="fa-solid fa-triangle-exclamation fa-xl"></i>
-                    </div>
-                    <div>
-                        <span class="text-muted small d-block fs-7">ต่ำกว่าเกณฑ์ (Min)</span>
-                        <h3 class="fw-bold mb-0 text-danger fs-4 fs-md-3"><?= number_format($stats['low_stock_items']) ?> <small class="fs-7 text-muted fw-normal">รายการ</small></h3>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Section: ใบขอเบิกพัสดุจากหน่วยงาน (Requisitions Queue) - แยกสถานะ จ่ายแล้ว กับ ยังไม่จ่าย ออกจากกันตามความต้องการ -->
+    </header>
+    <section class="hm-metrics" aria-label="สรุปคลังกลาง">
+        <?php foreach ([
+            ['pending_reqs','ใบขอเบิกรออนุมัติ','ฉบับ','file','#requisitions_section'],
+            ['total_materials','พัสดุทั้งหมด','รายการ','box','#inventory'],
+            ['low_stock_items','ถึงหรือต่ำกว่าขั้นต่ำ','รายการ','alert','#inventory'],
+            ['total_units','หน่วยงานทั้งหมด','หน่วย','hospital','units.php'],
+        ] as [$metric,$label,$suffix,$glyph,$target]): ?>
+        <a href="<?= $target ?>" data-metric="<?= $metric ?>">
+            <i><?= uiIcon($glyph) ?></i>
+            <span><?= $label ?><strong><?= number_format($stats[$metric]) ?> <small><?= $suffix ?></small></strong></span>
+        </a>
+        <?php endforeach ?>
+    </section>
     <div class="card content-card p-4" id="requisitions_section">
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-            <div>
-                <h4 class="fw-bold mb-1"><i class="fa-solid fa-file-invoice text-teal me-2" style="color: var(--mhk-primary);"></i> รายการใบขอเบิกพัสดุจากหน่วยงาน (Requisitions Queue)</h4>
-                <p class="text-muted small mb-0">แยกการแสดงผลตามสถานะอย่างชัดเจน ไม่นำรายการที่จ่ายของแล้วและยังไม่จ่ายมารวมกัน</p>
-            </div>
-            <a href="scan_approve.php" class="btn btn-warning btn-sm rounded-3 fw-semibold">
-                <i class="fa-solid fa-camera me-1"></i> เปิดหน้าสแกน QR ตรวจรับ
-            </a>
+        <div class="hm-panel-title">
+            <h2>ใบขอเบิกจากหน่วยงาน</h2>
+            <a href="<?= BASE_URL ?>/unit/usage_history.php">ประวัติเบิกใช้แต่ละหน่วย <span aria-hidden="true">→</span></a>
         </div>
 
         <!-- Nav Tabs แยกประเภทสถานะ -->
         <ul class="nav nav-pills mb-3 border-bottom pb-3 gap-2" id="requisitionTabs" role="tablist">
             <li class="nav-item" role="presentation">
                 <button class="nav-link active rounded-pill px-3 py-2 fw-semibold" id="tab-pending-btn" data-bs-toggle="pill" data-bs-target="#tab-pending" type="button" role="tab">
-                    <i class="fa-solid fa-clock me-1 text-warning"></i> รอจ่ายของ (Pending)
+                    <i class="fa-solid fa-clock me-1 text-warning"></i> รออนุมัติ
                     <span class="badge bg-warning text-dark rounded-pill ms-1"><?= count($pending_requisitions) ?></span>
                 </button>
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link rounded-pill px-3 py-2 fw-semibold" id="tab-completed-btn" data-bs-toggle="pill" data-bs-target="#tab-completed" type="button" role="tab">
-                    <i class="fa-solid fa-circle-check me-1 text-success"></i> จ่ายของแล้ว (Completed)
+                    <i class="fa-solid fa-circle-check me-1 text-success"></i> จ่ายแล้ว
                     <span class="badge bg-success rounded-pill ms-1"><?= count($completed_requisitions) ?></span>
                 </button>
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link rounded-pill px-3 py-2 fw-semibold" id="tab-rejected-btn" data-bs-toggle="pill" data-bs-target="#tab-rejected" type="button" role="tab">
-                    <i class="fa-solid fa-circle-xmark me-1 text-danger"></i> ไม่อนุมัติ / ปฏิเสธ (Rejected)
+                    <i class="fa-solid fa-circle-xmark me-1 text-danger"></i> ไม่อนุมัติ
                     <span class="badge bg-danger rounded-pill ms-1"><?= count($rejected_requisitions) ?></span>
                 </button>
             </li>
         </ul>
 
         <div class="tab-content" id="requisitionTabsContent">
-            <!-- 1. แท็บ: รอจ่ายของ (Pending) -->
+            <!-- 1. แท็บ: รออนุมัติ -->
             <div class="tab-pane fade show active" id="tab-pending" role="tabpanel">
                 <?php if (empty($pending_requisitions)): ?>
                     <div class="text-center py-5 text-muted">
                         <i class="fa-solid fa-circle-check fa-3x text-success opacity-50 mb-2"></i>
-                        <h6 class="fw-bold">ไม่มีรายการใบเบิกค้างจ่าย</h6>
-                        <small>หน่วยงานยังไม่มีการส่งใบขอเบิกใหม่ที่รอการตรวจรับ/อนุมัติจ่าย</small>
+                        <h6 class="fw-bold">ไม่มีใบขอเบิกรออนุมัติ</h6>
+                        <small>ใบขอเบิกใหม่จากหน่วยงานจะแสดงที่นี่</small>
                     </div>
                 <?php else: ?>
                     <div class="table-responsive">
@@ -627,13 +574,13 @@ $flash = getFlash();
                                                 <button type="button" class="btn btn-outline-dark" 
                                                         onclick="openReqQrModal('<?= h($rq['requisition_no']) ?>', '<?= addslashes(h($rq['unit_name'])) ?>')" 
                                                         title="QR Code ใบเบิก">
-                                                    <i class="fa-solid fa-qrcode"></i>
+                                                    <?= uiIcon('qr') ?>
                                                 </button>
 
                                                 <!-- พิมพ์ PDF -->
                                                 <a href="<?= BASE_URL ?>/report_pdf.php?type=requisition&req_id=<?= $rq['requisition_id'] ?>" 
                                                    target="_blank" class="btn btn-outline-danger" title="พิมพ์ใบเบิกราชการ (PDF)">
-                                                    <i class="fa-solid fa-print"></i>
+                                                    <?= uiIcon('print') ?>
                                                 </a>
                                             </div>
                                         </td>
@@ -645,7 +592,7 @@ $flash = getFlash();
                 <?php endif; ?>
             </div>
 
-            <!-- 2. แท็บ: จ่ายของแล้ว (Completed) -->
+            <!-- 2. แท็บ: จ่ายแล้ว -->
             <div class="tab-pane fade" id="tab-completed" role="tabpanel">
                 <?php if (empty($completed_requisitions)): ?>
                     <div class="text-center py-5 text-muted">
@@ -681,10 +628,10 @@ $flash = getFlash();
                                         <td><span class="small text-muted"><?= h($rq['requester_name']) ?></span></td>
                                         <td>
                                             <div class="fw-semibold text-dark"><i class="fa-solid fa-user-check me-1 text-success"></i> <?= h($rq['approver_name'] ?? 'คลังกลาง') ?></div>
-                                            <small class="text-muted"><?= thaiDate($rq['approved_date'] ?? $rq['request_date']) ?></small>
+                                            <small class="text-muted"><?= thaiDate($rq['approve_date'] ?? $rq['request_date']) ?></small>
                                         </td>
                                         <td class="text-center fw-bold"><?= number_format($rq['total_items']) ?> รายการ</td>
-                                        <td class="text-center fw-bold text-success"><?= number_format($rq['total_quantity_req']) ?></td>
+                                        <td class="text-center fw-bold text-success"><?= number_format($rq['total_quantity_paid']) ?></td>
                                         <td class="text-center">
                                             <span class="badge bg-success"><i class="fa-solid fa-circle-check me-1"></i> จ่ายของแล้ว</span>
                                         </td>
@@ -712,7 +659,7 @@ $flash = getFlash();
                 <?php endif; ?>
             </div>
 
-            <!-- 3. แท็บ: ไม่อนุมัติ / ปฏิเสธ (Rejected) -->
+            <!-- 3. แท็บ: ไม่อนุมัติ -->
             <div class="tab-pane fade" id="tab-rejected" role="tabpanel">
                 <?php if (empty($rejected_requisitions)): ?>
                     <div class="text-center py-5 text-muted">
@@ -765,14 +712,11 @@ $flash = getFlash();
         </div>
     </div>
 
-    <!-- Main Inventory Section -->
-    <div class="card content-card p-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-            <div>
-                <h4 class="fw-bold mb-1"><i class="fa-solid fa-list-check me-2 text-primary"></i> บัญชีพัสดุและเวชภัณฑ์คลังกลาง</h4>
-                <p class="text-muted small mb-0">รายการวัสดุอุปกรณ์ทั้งหมดพร้อมยอดสต็อกคงคลังและการสร้าง QR Code</p>
-            </div>
-            <div class="d-flex flex-wrap gap-2">
+    <div class="card content-card p-4" id="inventory">
+        <div class="hm-panel-title">
+            <h2>ทะเบียนพัสดุคลังกลาง</h2>
+            <div class="hm-actions">
+                <button type="button" id="filterLow" class="btn btn-outline-secondary btn-sm" aria-pressed="false">ถึงหรือต่ำกว่าขั้นต่ำ</button>
                 <button type="button" class="btn btn-outline-dark rounded-3 shadow-sm px-3 fw-semibold" id="btnBatchPrintQr" onclick="openBatchQrModal()">
                     <i class="fa-solid fa-print me-1 text-primary"></i> พิมพ์ QR สติกเกอร์ (<span id="selectedCountBadge">0</span>)
                 </button>
@@ -790,13 +734,11 @@ $flash = getFlash();
                             <input type="checkbox" id="selectAllMaterials" class="form-check-input" title="เลือกทั้งหมด">
                         </th>
                         <th style="width: 110px;">รหัสพัสดุ</th>
-                        <th>ชื่อพัสดุ / เวชภัณฑ์</th>
-                        <th>หมวดหมู่</th>
-                        <th>หน่วยนับ</th>
+                        <th>พัสดุ / หมวดหมู่</th>
                         <th class="text-end">ราคา/หน่วย</th>
-                        <th>บริษัทคู่ค้า (Supplier)</th>
-                        <th class="text-center">สต็อกคลังกลาง</th>
-                        <th class="text-center">เกณฑ์ขั้นต่ำ (Min)</th>
+                        <th>ผู้จัดหา</th>
+                        <th class="text-center">คงเหลือ</th>
+                        <th class="text-center">ขั้นต่ำ</th>
                         <th class="text-center">สถานะ</th>
                         <th class="text-center" style="width: 220px;">การจัดการ</th>
                     </tr>
@@ -826,14 +768,14 @@ $flash = getFlash();
                             </td>
                             <td><span class="badge bg-light text-dark border font-monospace"><?= h($item['material_code']) ?></span></td>
                             <td>
+                                <?php photoThumb($item) ?>
                                 <div class="fw-semibold text-dark"><?= h($item['material_name']) ?></div>
+                                <small class="text-muted"><?= h($item['category']) ?></small>
                                 <?php if (!empty($item['description'])): ?>
                                     <small class="text-muted d-block text-truncate" style="max-width: 280px;"><?= h($item['description']) ?></small>
                                 <?php endif; ?>
                             </td>
-                            <td><span class="badge bg-secondary bg-opacity-10 text-secondary border"><?= h($item['category']) ?></span></td>
-                            <td><?= h($item['unit_unit']) ?></td>
-                            <td class="text-end fw-semibold text-dark"><?= number_format($item['unit_price'] ?? 0, 2) ?> ฿</td>
+                            <td class="text-end fw-semibold text-dark" data-order="<?= (float)($item['unit_price']??0) ?>"><?= number_format($item['unit_price'] ?? 0, 2) ?> ฿<small class="d-block text-muted">ต่อ<?= h($item['unit_unit']) ?></small></td>
                             <td class="small text-secondary"><?= h($item['supplier'] ?: 'องค์การเภสัชกรรม (GPO)') ?></td>
                             <td class="text-center">
                                 <span class="fs-6 fw-bold <?= $stock <= $min ? 'text-danger' : 'text-success' ?>">
@@ -852,7 +794,7 @@ $flash = getFlash();
                                     <button type="button" class="btn btn-outline-dark" 
                                             onclick="openQrModal('<?= h($item['material_code']) ?>', '<?= addslashes(h($item['material_name'])) ?>', '<?= addslashes(h($item['category'])) ?>', <?= $item['material_id'] ?>)" 
                                             title="สร้าง / พิมพ์ QR Code">
-                                        <i class="fa-solid fa-qrcode"></i> QR
+                                        <?= uiIcon('qr') ?> QR
                                     </button>
                                     <button type="button" class="btn btn-outline-success" 
                                             onclick="openAdjustModal(<?= $item['material_id'] ?>, '<?= addslashes(h($item['material_name'])) ?>', <?= $stock ?>)" 
@@ -867,7 +809,7 @@ $flash = getFlash();
                                     <button type="button" class="btn btn-outline-danger" 
                                             onclick="confirmDelete(<?= $item['material_id'] ?>, '<?= addslashes(h($item['material_name'])) ?>')" 
                                             title="ลบรายการ">
-                                        <i class="fa-solid fa-trash-can"></i>
+                                        <?= uiIcon('trash') ?>
                                     </button>
                                 </div>
                             </td>
@@ -939,10 +881,11 @@ $flash = getFlash();
                 <h5 class="modal-title fw-bold"><i class="fa-solid fa-plus-circle me-2"></i> เพิ่มรายการวัสดุ/เวชภัณฑ์ใหม่</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="">
+            <form method="POST" action="" enctype="multipart/form-data">
                 <input type="hidden" name="action" value="add_material">
                 <div class="modal-body p-4">
                     <div class="row g-3">
+                        <?php photoField(false) ?>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">รหัสพัสดุ (Material Code) <span class="text-danger">*</span></label>
                             <input type="text" name="material_code" class="form-control rounded-3 font-monospace" placeholder="เช่น MAT-1011" required>
@@ -1018,11 +961,12 @@ $flash = getFlash();
                 <h5 class="modal-title fw-bold"><i class="fa-solid fa-pen-to-square me-2"></i> แก้ไขข้อมูลวัสดุ/เวชภัณฑ์</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="">
+            <form method="POST" action="" enctype="multipart/form-data">
                 <input type="hidden" name="action" value="edit_material">
                 <input type="hidden" name="material_id" id="edit_material_id">
                 <div class="modal-body p-4">
                     <div class="row g-3">
+                        <?php photoField(true) ?>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">รหัสพัสดุ</label>
                             <input type="text" id="edit_material_code" class="form-control rounded-3 bg-light font-monospace" readonly>
@@ -1343,6 +1287,18 @@ $flash = getFlash();
             columnDefs: [{ orderable: false, targets: [0, 8] }]
         });
 
+        const inventoryTable = $('#materialsTable').DataTable();
+        const lowButton = document.getElementById('filterLow');
+        function showInventory(low) {
+            lowButton.setAttribute('aria-pressed', String(low));
+            lowButton.classList.toggle('active',low);
+            inventoryTable.search('').column(7).search(low ? 'ใกล้หมด|หมดสต็อก' : '',true,false).draw();
+        }
+        lowButton.addEventListener('click',()=>showInventory(lowButton.getAttribute('aria-pressed')!=='true'));
+        document.querySelector('[data-metric="low_stock_items"]').onclick=()=>showInventory(true);
+        document.querySelector('[data-metric="total_materials"]').onclick=()=>showInventory(false);
+        document.querySelector('[data-metric="pending_reqs"]').onclick=()=>document.getElementById('tab-pending-btn').click();
+
         // Select all materials checkbox
         $('#selectAllMaterials').on('change', function() {
             const checked = this.checked;
@@ -1477,7 +1433,7 @@ $flash = getFlash();
                         <td class="text-center fw-bold text-dark">${item.quantity_requested} ${item.unit_unit}</td>
                         <td>
                             <input type="number" name="items[${item.item_id}]" class="form-control text-center fw-bold" 
-                                   value="${item.quantity_requested}" min="0" max="${item.central_stock}" 
+                                   value="${r.status === 'pending' ? item.quantity_requested : (r.status === 'rejected' ? 0 : item.quantity_approved)}" min="0" max="${item.central_stock}"
                                    ${r.status !== 'pending' ? 'readonly' : ''} required>
                         </td>
                     `;
@@ -1536,6 +1492,8 @@ $flash = getFlash();
     }
 
     function openEditModal(item) {
+        document.getElementById('editPhoto').dataset.original = item.has_photo
+            ? '../material_photo.php?id=' + Number(item.material_id) : '';
         document.getElementById('edit_material_id').value = item.material_id;
         document.getElementById('edit_material_code').value = item.material_code;
         document.getElementById('edit_barcode').value = item.barcode || item.material_code;
@@ -1644,7 +1602,7 @@ $flash = getFlash();
                 </td>
                 <td class="text-center">
                     <button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="removeBatchQrItem(${item.id})">
-                        <i class="fa-solid fa-trash"></i>
+                        <?= uiIcon('trash') ?>
                     </button>
                 </td>
             `;
@@ -1805,5 +1763,6 @@ $flash = getFlash();
     </div>
 </div>
 
+<script src="../assets/material-photo.js"></script>
 </body>
 </html>

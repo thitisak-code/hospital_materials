@@ -1,0 +1,15 @@
+#cart td{padding:10px 6px;vertical-align:middle;overflow-wrap:anywhere}
+#cart input{width:80px}
+#cart small{display:block;color:#52697b}
+#cartTable{width:100%;font-size:15px}
+#cartTable th{font-size:14px;background:#eff5f6;padding:9px 6px;white-space:nowrap}
+#cartTable tr{border-bottom:1px solid #e1e9ee}
+#cartTable tr>:not(:first-child){width:1%;white-space:nowrap}
+@media(max-width:550px){
+#cartTable thead{display:none}
+#cart tr{display:grid;grid-template-columns:85px 1fr auto;align-items:center;padding:8px 0}
+#cartTable #cart td{width:auto;padding:4px;white-space:normal}
+#cart td:first-child{grid-column:1/-1}
+#cart td:nth-child(3)::before{content:"คงเหลือ ";color:#52697b}
+}
+

@@ -1,0 +1,31 @@
+@font-face{font-family:HospitalSarabun;src:url('fonts/THSarabun.ttf') format('truetype');size-adjust:134%;font-display:swap;font-weight:100 600;font-style:normal}
+@font-face{font-family:HospitalSarabun;src:url('fonts/THSarabun Bold.ttf') format('truetype');size-adjust:134%;font-display:swap;font-weight:601 900;font-style:normal}
+@font-face{font-family:HospitalSarabun;src:url('fonts/THSarabun Italic.ttf') format('truetype');size-adjust:134%;font-display:swap;font-weight:100 600;font-style:italic}
+@font-face{font-family:HospitalSarabun;src:url('fonts/THSarabun BoldItalic.ttf') format('truetype');size-adjust:134%;font-display:swap;font-weight:601 900;font-style:italic}
+
+@media screen {
+    :root {
+        --hm-type:HospitalSarabun, sans-serif;
+        --bs-font-sans-serif:var(--hm-type);
+        --bs-body-font-family:var(--hm-type);
+        --bs-font-monospace:var(--hm-type);
+    }
+    /* Keep text consistent without replacing icon glyphs or QR graphics. */
+    body, body :where(div,section,article,header,main,footer,aside,nav,form,fieldset,legend,
+        p,small,label,table,th,td,a,button,select,input,textarea,option,summary,output,
+        h1,h2,h3,h4,h5,h6,strong,b,code,pre,span):not([class*="fa-"],.fa,.bi,.material-icons) {
+        font-family:var(--hm-type) !important;
+        font-synthesis:none;
+    }
+    body, body :is(p,label,input,select,textarea,option,td,small,.form-control,.form-select,
+        .text-muted,.fw-light,.fw-medium,.fw-semibold,.fw-normal,.font-monospace) {
+        font-weight:400 !important;
+    }
+    body :is(h1,h2,h3,h4,h5,h6,th,strong,b,.btn,button,.login-submit,.modal-title,
+        .nav-link,.badge,.hm-brand,.hm-section,.fw-bold):not([class*="fa-"]) {
+        font-weight:700 !important;
+    }
+    body :is(th,td,.btn,.badge,.nav-link,label) > :is(span,div):not([class*="fa-"],.bi) {
+        font-weight:inherit !important;
+    }
+}

@@ -72,9 +72,6 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>สแกน QR อนุมัติใบเบิกพัสดุ | โรงพยาบาลมหาสารคาม</title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -197,6 +194,10 @@ $flash = getFlash();
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -252,12 +253,8 @@ $flash = getFlash();
     <div class="card scanner-card p-4 mb-4">
         <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
             <div>
-                <h3 class="fw-bold text-dark mb-1">
-                    <i class="fa-solid fa-qrcode text-success me-2"></i> สแกน QR Code ใบขอเบิกพัสดุ
-                </h3>
-                <p class="text-muted small mb-0">
-                    เมื่อเจ้าหน้าที่หน่วยงานนำเอกสารใบขอเบิกหรือแสดง QR Code มาขอรับของที่คลังกลาง
-                </p>
+                <h3 class="fw-bold text-dark mb-1">สแกนอนุมัติใบเบิก</h3>
+                <p class="text-muted small mb-0">สแกน QR หรือระบุเลขที่ใบขอเบิกเพื่อตรวจสอบรายการก่อนจ่าย</p>
             </div>
         </div>
 
@@ -489,7 +486,7 @@ $flash = getFlash();
                 </td>
                 <td>
                     <input type="number" name="items[${item.item_id}]" class="form-control text-center fw-bold" 
-                           value="${item.quantity_requested}" min="0" max="${item.central_stock}" 
+                           value="${r.status === 'pending' ? item.quantity_requested : (r.status === 'rejected' ? 0 : item.quantity_approved)}" min="0" max="${item.central_stock}"
                            ${r.status !== 'pending' ? 'readonly' : ''} required>
                     ${isOutOfStock ? '<small class="text-danger d-block text-center mt-1"><i class="fa-solid fa-triangle-exclamation me-1"></i>คลังกลางมีไม่พอ</small>' : ''}
                 </td>

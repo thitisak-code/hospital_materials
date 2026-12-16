@@ -10,6 +10,23 @@ if (!isset($pdo)) {
 }
 
 try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS material_photos (
+        material_id INT PRIMARY KEY,
+        photo MEDIUMBLOB NOT NULL,
+        FOREIGN KEY (material_id) REFERENCES materials(material_id) ON DELETE CASCADE
+    ) ENGINE=InnoDB");
+} catch (PDOException $e) {
+    error_log('Material photo migration: '.$e->getMessage());
+    $photoUnavailable=true;
+}
+
+try {
+    $pdo->exec(file_get_contents(__DIR__ . '/material_documents.sql'));
+} catch (PDOException $e) {
+    error_log('Document migration: ' . $e->getMessage());
+}
+
+try {
     // 1. ตาราง suppliers (บริษัทผู้จัดจำหน่าย / จัดซื้อ)
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS `suppliers` (

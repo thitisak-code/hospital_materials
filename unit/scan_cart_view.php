@@ -1,22 +1,75 @@
 <?php
+if (!isset($current_unit_id,$current_unit)) {http_response_code(404);exit;}
 require_once __DIR__.'/../includes/request_security.php';
-$flash=getFlash();
 ?>
-<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>สแกนเบิกใช้ในหน่วย</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"><link href="<?= BASE_URL ?>/assets/app.css" rel="stylesheet">
-<style>body{background:#f4f7f6}.scan-layout{display:grid;grid-template-columns:1fr 1.5fr;gap:24px}.panel{background:white;border-radius:16px;padding:24px}#reader{max-width:440px}input[type=number]{width:90px}@media(max-width:800px){.scan-layout{grid-template-columns:1fr}}</style></head><body>
+<!doctype html><html lang="th"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สแกนเบิกใช้พัสดุ · <?= h($current_unit['unit_name']) ?></title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+<link href="<?= BASE_URL ?>/assets/app.css" rel="stylesheet">
+<link href="<?= BASE_URL ?>/assets/usage-cart.css?v=1" rel="stylesheet">
+<style>
+.scan-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.scan-panel,#quantityDialog{background:white;border:1px solid #dce5eb;border-radius:14px;padding:clamp(15px,2vw,24px);min-width:0;color:#183348}
+.scan-panel h2,#quantityDialog h2{font-size:1.15rem;font-weight:700}
+#reader{max-width:440px;margin:auto}
+#reader video{max-width:100%}
+.scan-panel .btn-success,#quantityDialog .btn-success{background:#10665e;border-color:#10665e}
+#quantityDialog{width:min(410px,94vw);max-height:92dvh;overflow:auto;box-shadow:0 12px 48px #18334822}
+#quantityDialog::backdrop{background:#0e273c88}
+#quantityDialog h2{overflow-wrap:anywhere;margin:6px 0}
+.scan-meta{font-size:.9rem;color:#52697b;overflow-wrap:anywhere}
+.stepper{display:grid;grid-template-columns:52px 1fr 52px;gap:8px;margin:8px 0}
+.stepper>*{height:52px;text-align:center;font-size:1.45rem;font-weight:600}
+@media(max-width:900px){.scan-layout{grid-template-columns:1fr}}</style><link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
+</head><body>
 <?php require __DIR__.'/../includes/navigation.php'; ?>
-<main class="container py-4"><h1 class="h3">สแกนเบิกใช้ในหน่วย · <?= h($current_unit['unit_name']) ?></h1><p>สแกนต่อเนื่องเพื่อเพิ่มตะกร้า สแกนซ้ำเพิ่มจำนวน สต็อกจะตัดเมื่อยืนยันเท่านั้น</p>
-<div id="notice" class="alert alert-info" role="status" aria-live="polite">พร้อมสแกน</div>
-<div class="scan-layout"><section class="panel"><h2 class="h5">สแกน / กรอกรหัส</h2>
-<form id="scanForm"><label for="code" class="form-label">บาร์โค้ด รหัสพัสดุ หรือ QR เดิม</label><div class="input-group"><input id="code" class="form-control" autocomplete="off" autofocus required><button class="btn btn-success">เพิ่ม</button></div></form>
-<button id="camera" class="btn btn-outline-success mt-3" type="button">เปิดกล้อง</button><button id="stopCamera" class="btn btn-outline-secondary mt-3" type="button">ปิดกล้อง</button><div id="reader" class="mt-3"></div>
-<p class="small text-muted mt-3">ยก QR ออกจากกล้องก่อนสแกนชิ้นเดิมอีกครั้ง เครื่องสแกน USB ใช้ปุ่ม Enter ได้</p>
-<a href="dashboard.php?unit_id=<?= $current_unit_id ?>#requisitions_tab">ขอรับวัสดุจากคลังกลาง</a><hr><a href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติเบิกใช้ / คืน / ยกเลิก</a></section>
-<section class="panel"><h2 class="h5">ตะกร้าเบิกใช้ <span id="count">0</span> รายการ</h2><div class="table-responsive"><table class="table"><thead><tr><th>วัสดุ / ล็อต / หมดอายุ</th><th>จำนวน</th><th>คงเหลือ</th><th></th></tr></thead><tbody id="cart"></tbody></table></div>
-<form id="confirmForm"><label class="form-label" for="usedBy">ผู้ใช้จริง / ผู้เบิกใช้แทน</label><input id="usedBy" class="form-control mb-3" maxlength="150" value="<?= h($_SESSION['full_name']??'') ?>" required>
-<label class="form-label" for="tags">แท็กจัดกลุ่ม (คั่นด้วยเครื่องหมายจุลภาค)</label><input id="tags" class="form-control mb-3" maxlength="255" placeholder="เช่น เวรเช้า, ห้องทำแผล">
-<label class="form-label" for="purpose">วัตถุประสงค์ / หมายเหตุ</label><textarea id="purpose" class="form-control mb-3" maxlength="3000"></textarea>
-<p class="small text-muted">ผู้บันทึก: <?= h($_SESSION['full_name']??'') ?></p><button id="confirm" class="btn btn-success w-100" disabled>ยืนยันเบิกใช้ทั้งตะกร้า</button></form></section></div></main>
-<script>window.scanConfig=<?= json_encode(['unit'=>$current_unit_id,'csrf'=>formToken(),'key'=>bin2hex(random_bytes(24))],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script><script src="<?= BASE_URL ?>/assets/scan-cart.js"></script></body></html>
+<main class="container py-4">
+<h1 class="h4">สแกนเบิกใช้พัสดุ · <?= h($current_unit['unit_name']) ?></h1>
+<p class="text-muted">สแกนรหัส ระบุจำนวน แล้วกดตกลง ระบบจะตัดสต็อกเมื่อยืนยันเบิกใช้ทั้งตะกร้าเท่านั้น</p>
+<div id="notice" class="alert alert-info py-2" role="status" aria-live="polite">พร้อมสแกน</div>
+<div class="scan-layout">
+<section class="scan-panel">
+<h2>สแกน QR หรือบาร์โค้ด</h2>
+<div id="reader"></div>
+<div class="d-flex gap-2 my-3">
+<button id="camera" class="btn btn-success flex-grow-1" type="button">เปิดกล้องสแกน</button>
+<button id="stopCamera" class="btn btn-outline-secondary" type="button" hidden>ปิดกล้อง</button>
+</div>
+<form id="scanForm"><label for="code" class="form-label">กรอกรหัสหรือใช้เครื่องสแกน</label>
+<div class="input-group"><input id="code" class="form-control" autocomplete="off" required>
+<button class="btn btn-outline-success">ค้นหา</button></div></form>
+<p class="small text-muted mt-2">หากต้องการสแกนรหัสเดิมอีกครั้ง ให้นำรหัสออกจากกล้องก่อน</p>
+<hr>
+<a class="link-success" href="dashboard.php?unit_id=<?= $current_unit_id ?>#materialsSection">เลือกพัสดุจากทะเบียน</a><br>
+<a class="link-success" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติเบิกใช้ / คืน / ยกเลิก</a><br>
+<a class="link-success" href="dashboard.php?unit_id=<?= $current_unit_id ?>#requisitions_tab">ขอเบิกพัสดุจากคลังกลาง</a>
+</section>
+<section class="scan-panel">
+<h2>ตะกร้าเบิกใช้ <span id="count">0</span> รายการ</h2>
+<?php require __DIR__.'/usage_cart.php'; ?></section></div></main>
+<dialog id="quantityDialog" aria-labelledby="scanMaterial">
+<form id="quantityForm">
+<div class="scan-meta"><?= h($current_unit['unit_name']) ?></div>
+<h2 id="scanMaterial"></h2>
+<div class="scan-meta" id="scanLot"></div>
+<p id="available" class="mt-2"></p>
+<label for="amount" class="fw-semibold">จำนวนที่ต้องการเพิ่ม</label>
+<div class="stepper">
+<button class="btn btn-outline-secondary" id="minus" type="button" aria-label="ลดจำนวน">−</button>
+<input class="form-control" type="number" inputmode="numeric" id="amount" min="1" step="1" required autofocus>
+<button class="btn btn-outline-secondary" id="plus" type="button" aria-label="เพิ่มจำนวน">+</button>
+</div>
+<p id="afterAdd" role="status" class="small"></p>
+<div class="d-flex gap-2">
+<button id="discard" type="button" class="btn btn-outline-secondary">ยกเลิก</button>
+<button id="accept" type="submit" class="btn btn-success flex-grow-1 py-2">ตกลง · เพิ่มลงตะกร้า</button>
+</div>
+</form></dialog>
+<script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script async src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</body></html>

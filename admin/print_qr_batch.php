@@ -66,9 +66,6 @@ foreach ($materials as $m) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>พิมพ์ QR Code สติกเกอร์ (<?= $total_labels ?> ดวง) | <?= h($hospital_name) ?></title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -262,6 +259,20 @@ foreach ($materials as $m) {
             }
         }
     </style>
+    <style media="screen">
+        body{background:#eef4f6;color:#153247}
+        .print-control-bar{padding:16px 24px;border-bottom:1px solid #dbe5ea;box-shadow:0 3px 14px #1637480a}
+        .print-control-bar .btn-primary{background:#087669;border-color:#087669}
+        .print-control-bar .btn,.print-control-bar select{border-radius:9px;min-height:38px}
+        .print-control-bar .text-primary{color:#087669!important}
+        @media(max-width:700px){
+            .print-control-bar{padding:12px;position:static}
+            .print-control-bar .d-flex{flex-wrap:wrap;gap:8px}
+            body{overflow-x:auto}
+        }
+    </style>
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -370,7 +381,7 @@ foreach ($materials as $m) {
     // Auto open print dialog if requested
     <?php if (isset($_GET['autoprint']) && $_GET['autoprint'] === '1'): ?>
         window.addEventListener('load', () => {
-            setTimeout(() => { window.print(); }, 600);
+            document.fonts.load('bold 16px HMThai').then(()=>document.fonts.load('16px HMThai')).then(()=>window.print());
         });
     <?php endif; ?>
 </script>

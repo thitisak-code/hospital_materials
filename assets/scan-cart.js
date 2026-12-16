@@ -1,45 +1,291 @@
 (() => {
-    const c=window.scanConfig, cart=new Map(), $=id=>document.getElementById(id);
-    let pending=Promise.resolve(), busy=false, scanner, lastCode='', lastSeen=0;
-    const notice=(text,error=false)=>{ $('notice').textContent=text; $('notice').className='alert '+(error?'alert-danger':'alert-info'); };
-    function render(){
-        $('cart').replaceChildren();
-        for(const [id,m] of cart){
-            const row=document.createElement('tr'), name=document.createElement('td'), qty=document.createElement('td'), stock=document.createElement('td'), action=document.createElement('td');
-            name.textContent=`${m.material_name} (${m.unit_unit}) · ล็อต ${m.lot_no||'-'} · ${m.exp_date||'ไม่ระบุวันหมดอายุ'}`;
-            const input=document.createElement('input'); input.type='number'; input.min='1'; input.max=m.stock; input.step='1'; input.value=m.qty; input.className='form-control'; input.setAttribute('aria-label','จำนวน '+m.material_name); input.disabled=busy;
-            input.onchange=()=>{const n=Number(input.value); if(!Number.isInteger(n)||n<1||n>m.stock){notice('จำนวนไม่ถูกต้องหรือเกินคงเหลือ',true);input.value=m.qty;return;}m.qty=n;};qty.append(input);
-            stock.textContent=m.stock+' '+m.unit_unit;
-            const del=document.createElement('button');del.type='button';del.textContent='ลบ';del.className='btn btn-sm btn-outline-danger';del.disabled=busy;del.onclick=()=>{cart.delete(id);render();};action.append(del);row.append(name,qty,stock,action);$('cart').append(row);
+    const c = window.scanConfig;
+    const $ = id => document.getElementById(id);
+    const cart = new Map();
+    const dialog = $('quantityDialog'), amount = $('amount');
+    const register = $('multiUseModal');
+    const storageKey = ['scan',new URL('scan.php',location.href).pathname,c.scope,c.user,c.unit].join(':');
+    let toastTimer;
+    let selected = null, loading = false, saving = false, scanner, lastCode = '', lastSeen = 0;
+    function notice(text,error=false) {
+        if (register && !register.classList.contains('show')) {
+            const toast = $('useFeedback');
+            toast.hidden = false;
+            toast.classList.toggle('error',error);
+            toast.textContent = text;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(()=>toast.hidden=true,error?3500:1700);
+            return;
         }
-        $('count').textContent=cart.size;$('confirm').disabled=busy||cart.size===0;
+        $('notice').hidden = false;
+        $('notice').textContent = text;
+        $('notice').className = 'alert py-2 '+(error?'alert-danger':'alert-info');
     }
-    function extract(raw){try{const url=new URL(raw);return url.searchParams.get('code')||raw;}catch{return raw.trim();}}
-    function scan(raw){
-        if(busy)return;
-        pending=pending.then(async()=>{
-            const code=extract(raw);if(!code)return;
-            try{
-                const res=await fetch(`scan.php?ajax=get_material&unit_id=${c.unit}&code=${encodeURIComponent(code)}`), data=await res.json();
-                if(!data.success)throw Error(data.message);
-                const m=data.material,id=String(m.material_id),old=cart.get(id),qty=(old?.qty||0)+1;
-                if(qty>data.my_stock)throw Error('คงเหลือไม่เพียงพอ: '+m.material_name);
-                const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-                if(m.exp_date&&m.exp_date!=='0000-00-00'&&m.exp_date<today)throw Error('วัสดุหมดอายุ: '+m.material_name);
-                cart.set(id,{...m,qty,stock:data.my_stock});render();notice(`เพิ่ม ${m.material_name} · ${qty} ${m.unit_unit}`);
-            }catch(e){notice(e.message,true);}
+    // Only the draft materials are stored. Staff and patient fields stay in the form.
+    function saveCart() {
+        try {
+            if (cart.size) sessionStorage.setItem(storageKey,JSON.stringify({key:c.key,rows:[...cart]}));
+            else sessionStorage.removeItem(storageKey);
+        } catch { /* Storage is optional on shared devices. */ }
+    }
+    function controls() {
+        $('confirm').disabled = saving || loading || dialog?.open || !cart.size;
+        if (register) return;
+        $('code').disabled = saving || loading;
+        $('scanForm').querySelector('button').disabled = saving || loading;
+    }
+    function render() {
+        $('cart').replaceChildren();
+        for (const [id,m] of cart) {
+            const row = $('cart').insertRow();
+            const name = row.insertCell(), qty = row.insertCell(), stock = row.insertCell(), action = row.insertCell();
+            name.textContent = m.material_name;
+            const info = document.createElement('small');
+            info.textContent = m.material_code+' · ล็อต '+(m.lot_no||'–')+' · '+(m.exp_date||'ไม่ระบุวันหมดอายุ');
+            name.append(info);
+            const input = document.createElement('input');
+            Object.assign(input,{type:'number',inputMode:'numeric',min:1,max:m.stock,step:1,value:m.qty,className:'form-control',disabled:saving||loading});
+            input.setAttribute('aria-label','จำนวน '+m.material_name);
+            input.required = true;
+            input.oninput = () => {
+                if (!input.validity.valid) return;
+                m.qty = Number(input.value);
+                saveCart();
+                updateBadges();
+            };
+            qty.append(input);
+            stock.textContent = m.stock+' '+m.unit_unit;
+            const del = document.createElement('button');
+            Object.assign(del,{type:'button',textContent:'ลบ',className:'btn btn-sm btn-outline-danger',disabled:saving||loading});
+            del.onclick = () => {cart.delete(id); saveCart(); render(); notice('นำ '+m.material_name+' ออกจากตะกร้าแล้ว');};
+            action.append(del);
+        }
+        $('count').textContent = cart.size;
+        $('emptyCart').hidden = cart.size>0;
+        $('cartTable').hidden = !cart.size;
+        updateBadges();
+        controls();
+    }
+    function updateBadges() {
+        if (!register) return;
+        for (const id of ['multiUseCountBadge','floatingUseCount','mobileBottomUseBadge']) {
+            $(id).textContent = cart.size;
+        }
+        $('floatingUseBtn').style.display = cart.size?'block':'none';
+        $('mobileBottomUseBadge').classList.toggle('d-none',!cart.size);
+        document.dispatchEvent(new CustomEvent('usage-cart-change',{detail:cart}));
+    }
+    function setupRegister() {
+        register.addEventListener('show.bs.modal',()=>{
+            $('useFeedback').hidden = true;
+            $('notice').hidden = true;
+            render();
         });
+        register.addEventListener('hide.bs.modal',e=>{ if (saving) e.preventDefault(); });
+        window.addUnitMaterial = data => {
+            if (saving) return;
+            const old = cart.get(data.id);
+            const stock = Math.min(Number(data.qty),1000000);
+            const qty = (old?.qty || 0)+1;
+            if (qty>stock) return notice('จำนวนเกินยอดคงเหลือ',true);
+            if (!old && cart.size>=200) return notice('เพิ่มได้สูงสุด 200 รายการต่อใบ',true);
+            if (data.expiry && data.expiry!=='0000-00-00' && data.expiry<c.today)
+                return notice('พัสดุหมดอายุ · '+data.name,true);
+            if (old && ((old.lot_no||'')!==data.lot || (old.exp_date||'')!==data.expiry))
+                return notice('ข้อมูลล็อตเปลี่ยน กรุณาลบรายการเดิมแล้วเลือกใหม่',true);
+            cart.set(data.id,{id:data.id,material_code:data.code,material_name:data.name,unit_unit:data.unit,
+                lot_no:data.lot||null,exp_date:data.expiry||null,stock,qty});
+            saveCart();
+            updateBadges();
+            notice('เพิ่มลงตะกร้าแล้ว · '+data.name+' รวม '+qty+' '+data.unit);
+        };
+        try {
+            const success = sessionStorage.getItem(storageKey+':success');
+            if (success) {
+                sessionStorage.removeItem(storageKey+':success');
+                notice(success);
+            }
+        } catch {}
     }
-    $('scanForm').onsubmit=e=>{e.preventDefault();scan($('code').value);$('code').value='';$('code').focus();};
-    $('camera').onclick=async()=>{try{if(!window.Html5Qrcode)throw Error('โหลดกล้องไม่ได้ ใช้เครื่องสแกนหรือกรอกรหัสได้');scanner??=new Html5Qrcode('reader');if(scanner.isScanning)return;await scanner.start({facingMode:'environment'},{fps:10,qrbox:240},raw=>{const now=Date.now();const repeat=raw===lastCode&&now-lastSeen<1200;lastCode=raw;lastSeen=now;if(!repeat)scan(raw);},()=>{});}catch(e){notice('เปิดกล้องไม่ได้: '+e.message,true);}};
-    $('stopCamera').onclick=async()=>{if(scanner?.isScanning)await scanner.stop();};
-    $('confirmForm').onsubmit=async e=>{
-        e.preventDefault();if(busy)return;busy=true;render();await pending;
-        if(!cart.size){busy=false;render();return;}
-        if(!window.confirm('ยืนยันเบิกใช้ '+cart.size+' รายการ และตัดสต็อกหน่วยนี้?')){busy=false;render();return;}
-        const body=new URLSearchParams({action:'confirm',csrf:c.csrf,unit_id:c.unit,request_key:c.key,used_by:$('usedBy').value,tags:$('tags').value,purpose:$('purpose').value,items:JSON.stringify(Object.fromEntries([...cart].map(([id,m])=>[id,m.qty])))});
-        try{const data=await (await fetch('usage_action.php',{method:'POST',body})).json();if(!data.success)throw Error(data.message);cart.clear();notice('บันทึกสำเร็จ เลขใบ '+data.usage_no);c.key=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');}
-        catch(e){notice(e.message+' — ตะกร้ายังคงอยู่ สามารถลองยืนยันใหม่ได้',true);}finally{busy=false;render();$('code').focus();}
+    function focusScanner() {
+        if (dialog && matchMedia('(pointer:fine)').matches && !dialog.open) $('code').focus({preventScroll:true});
+    }
+    function extract(raw) {
+        try { return (new URL(raw).searchParams.get('code') || raw).trim(); }
+        catch { return raw.trim(); }
+    }
+    function updateAmount() {
+        if (!selected) return;
+        const n = amount.valueAsNumber;
+        const valid = Number.isInteger(n) && n>=1 && n<=Number(amount.max);
+        $('accept').disabled = !valid;
+        $('minus').disabled = n<=1;
+        $('plus').disabled = n>=Number(amount.max);
+        $('afterAdd').classList.toggle('text-danger',!valid);
+        $('afterAdd').textContent = valid
+            ? 'รวมในตะกร้า '+(selected.previous+n)+' '+selected.unit_unit
+            : 'กรุณาระบุจำนวนเต็มตั้งแต่ 1 ถึง '+amount.max;
+    }
+    function setupScanner() {
+        amount.oninput = updateAmount;
+        for (const [id,step] of [['minus',-1],['plus',1]]) {
+            $(id).onclick = () => {
+                amount.value = Math.min(Number(amount.max),Math.max(1,(amount.valueAsNumber||0)+step));
+                updateAmount();
+            };
+        }
+        function finishQuantity() {
+            selected = null;
+            dialog.close();
+            lastSeen = Date.now();
+            controls();
+            focusScanner();
+        }
+        $('discard').onclick = () => {
+            finishQuantity();
+            notice('ยกเลิกการเพิ่มรายการแล้ว');
+        };
+        dialog.oncancel = event => {
+            event.preventDefault();
+            $('discard').click();
+        };
+        $('quantityForm').onsubmit = event => {
+            event.preventDefault();
+            const n = amount.valueAsNumber;
+            if (!selected || !dialog.open || !Number.isInteger(n) || n<1 || n+selected.previous>selected.stock) return;
+            const {previous,...m} = selected;
+            m.qty = previous+n;
+            cart.set(m.id,m);
+            saveCart();
+            finishQuantity();
+            render();
+            notice('เพิ่ม '+m.material_name+' จำนวน '+n+' '+m.unit_unit+' · รวมในตะกร้า '+m.qty+' '+m.unit_unit);
+        };
+        async function scan(raw) {
+            if (saving || loading || dialog.open || selected) return;
+            const code = extract(raw);
+            if (!code) return;
+            loading = true;
+            render();
+            notice('กำลังตรวจสอบพัสดุ…');
+            try {
+                const params = new URLSearchParams({ajax:'get_material',unit_id:c.unit,code});
+                const response = await fetch('scan.php?'+params);
+                if (response.redirected) throw Error('กรุณาเข้าสู่ระบบอีกครั้ง');
+                const data = await response.json();
+                if (!data.success) throw Error(data.message);
+                const m = data.material;
+                const id = String(m.material_id), old = cart.get(id);
+                const previous = old?.qty || 0;
+                const stock = Math.min(Number(data.my_stock),1000000);
+                if (old && ((old.lot_no||'')!==(m.lot_no||'') || (old.exp_date||'')!==(m.exp_date||'')))
+                    throw Error('ข้อมูลล็อตเปลี่ยน กรุณาลบรายการเดิมแล้วสแกนใหม่');
+                if (m.exp_date && m.exp_date!=='0000-00-00' && m.exp_date<data.today)
+                    throw Error('วัสดุหมดอายุ · '+m.material_name);
+                if (stock<=previous) throw Error(m.material_name+' · คงเหลือ '+stock+' ในตะกร้า '+previous+' ไม่สามารถเพิ่มได้');
+                if (!old && cart.size>=200) throw Error('เพิ่มได้สูงสุด 200 รายการต่อใบ');
+                selected = {id,previous,stock,material_code:m.material_code,material_name:m.material_name,
+                    unit_unit:m.unit_unit,lot_no:m.lot_no,exp_date:m.exp_date};
+                $('scanMaterial').textContent = m.material_name;
+                $('scanLot').textContent = m.material_code+' · ล็อต '+(m.lot_no||'–')+' · หมดอายุ '+(m.exp_date||'–');
+                $('available').textContent = 'คงเหลือ '+stock+' '+m.unit_unit+' · ในตะกร้า '+previous+' '+m.unit_unit;
+                amount.max = stock-previous;
+                amount.value = 1;
+                updateAmount();
+                notice('รอระบุจำนวน');
+                dialog.showModal();
+                amount.focus();
+                amount.select();
+            } catch (err) {
+                selected = null;
+                notice(err.message,true);
+            } finally {
+                loading = false;
+                render();
+                focusScanner();
+            }
+        }
+        $('scanForm').onsubmit = event => {
+            event.preventDefault();
+            const raw = $('code').value;
+            $('code').value = '';
+            scan(raw);
+        };
+        $('camera').onclick = async () => {
+            $('camera').disabled = true;
+            try {
+                if (!window.Html5Qrcode) throw Error('กล้องยังไม่พร้อม กรุณาลองใหม่หรือกรอกรหัส');
+                scanner ??= new Html5Qrcode('reader');
+                await scanner.start({facingMode:'environment'}, {fps:10}, raw => {
+                    const now = Date.now();
+                    if (saving || loading || selected || dialog.open) {
+                        if (raw===lastCode) lastSeen=now;
+                        return;
+                    }
+                    const repeated = raw===lastCode && now-lastSeen<1200;
+                    lastCode=raw;
+                    lastSeen=now;
+                    if (!repeated) scan(raw);
+                },()=>{});
+                $('camera').hidden = true;
+                $('stopCamera').hidden = false;
+            } catch {notice('เปิดกล้องไม่ได้ กรุณาตรวจสิทธิ์กล้อง หรือใช้เครื่องสแกนและกรอกรหัส',true);}
+            finally { $('camera').disabled = false; }
+        };
+        $('stopCamera').onclick = async () => {
+            if (scanner?.isScanning) await scanner.stop();
+            lastCode='';
+            $('camera').hidden = false;
+            $('stopCamera').hidden = true;
+        };
+        const url = new URL(location.href);
+        const initial = url.searchParams.get('code');
+        if (initial) {
+            url.searchParams.delete('code');
+            history.replaceState(null,'',url);
+            scan(initial);
+        } else focusScanner();
+    }
+    $('confirmForm').onsubmit = async event => {
+        event.preventDefault();
+        if (saving || loading || dialog?.open || !cart.size) return;
+        if (!register && !window.confirm('ยืนยันเบิกใช้ '+cart.size+' รายการ และตัดสต็อกหน่วยนี้?')) return;
+        saving = true;
+        render();
+        const body = new URLSearchParams({action:'confirm',csrf:c.csrf,unit_id:c.unit,request_key:c.key,
+            used_by:$('usedBy').value,tags:$('tags').value,purpose:$('purpose').value,
+            items:JSON.stringify(Object.fromEntries([...cart].map(([id,m])=>[id,m.qty])))});
+        try {
+            const data = await (await fetch('usage_action.php',{method:'POST',body})).json();
+            if (!data.success) throw Error(data.message);
+            cart.clear();
+            saveCart();
+            $('confirmForm').reset();
+            notice('บันทึกสำเร็จ เลขใบ '+data.usage_no);
+            if (register) {
+                try { sessionStorage.setItem(storageKey+':success','บันทึกสำเร็จ เลขใบ '+data.usage_no); } catch {}
+                location.reload();
+            }
+            c.key = Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+        } catch (err) {
+            notice(err.message+' · ตะกร้ายังคงอยู่ กรุณาตรวจสอบก่อนยืนยันใหม่',true);
+        } finally {
+            saving = false;
+            render();
+            $('notice').scrollIntoView({block:'center'});
+            focusScanner();
+        }
     };
-    const initial=new URL(location.href).searchParams.get('code');if(initial)scan(initial);
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey));
+        if (saved?.rows?.length && /^[a-f0-9]{48}$/.test(saved.key)) {
+            c.key = saved.key;
+            for (const [id,m] of saved.rows) cart.set(id,m);
+            notice('เปิดตะกร้าที่ยังไม่ได้ยืนยันแล้ว');
+        }
+    } catch { cart.clear(); }
+    render();
+    if (register) setupRegister();
+    else setupScanner();
+    window.addEventListener('pageshow',event=>{ if (event.persisted) location.reload(); });
 })();

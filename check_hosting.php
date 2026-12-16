@@ -184,7 +184,6 @@ $checks[] = [
     <title>ตรวจสอบความพร้อม Web Hosting | ระบบจัดการวัสดุและเวชภัณฑ์</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Sarabun', sans-serif; background: #f1f5f9; color: #1e293b; }
         h1, h2, h3, h4, h5, .fw-title { font-family: 'Prompt', sans-serif; }
@@ -192,6 +191,16 @@ $checks[] = [
         .badge-pass { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; font-size: 0.9rem; padding: 6px 12px; }
         .badge-fail { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-size: 0.9rem; padding: 6px 12px; }
     </style>
+    <style>
+        body.py-5{background:#f3f7f9;color:#153247;font-family:Sarabun,"Leelawadee UI",sans-serif}
+        .card.card-custom{border:1px solid #dbe5ea;box-shadow:0 4px 16px #15395008;border-radius:15px}
+        .card-custom .text-primary{color:#087669!important}
+        .card-custom .btn-primary{background:#087669;border-color:#087669}
+        .list-group-item{border-color:#e4ebef}
+        @media(max-width:575px){.card.card-custom.p-4{padding:16px!important}.list-group-item{flex-wrap:wrap;gap:8px}}
+    </style>
+<link rel="stylesheet" href="assets/typography.css?v=1">
+<link rel="stylesheet" href="assets/print-thai.css?v=2">
 </head>
 <body class="py-5">
     <div class="container" style="max-width: 900px;">

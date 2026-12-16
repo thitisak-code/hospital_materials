@@ -1,81 +1,84 @@
 <?php
-// Shared navigation: presentation only; page-level authorization stays in each page.
-$navIsUnit = basename(dirname($_SERVER['SCRIPT_NAME'])) === 'unit';
-$navPage = basename($_SERVER['SCRIPT_NAME']);
-$navUnitQuery = $navIsUnit && isset($_GET['unit_id']) && $_SESSION['role'] === 'super_admin'
-    ? '?unit_id=' . (int)$current_unit_id : '';
-$navHome = BASE_URL . ($navIsUnit ? '/unit/dashboard.php' . $navUnitQuery : '/admin/dashboard.php');
-$navGroups = $navIsUnit ? [
-    'งานพัสดุ' => [
-        [$navHome . '#requisitions_tab', 'ใบขอเบิกคลังกลาง'],
-        [BASE_URL . '/unit/usage_history.php' . $navUnitQuery, 'ประวัติเบิกใช้ / คืน / ยกเลิก'],
-        [$navHome . '#borrows_tab', 'ยืม–คืนพัสดุ'],
-        [BASE_URL . '/unit/scan.php' . $navUnitQuery, 'สแกนบาร์โค้ด / QR'],
+require_once __DIR__.'/ui_icons.php';
+$navPage=basename($_SERVER['SCRIPT_NAME']);
+$navAdmin=$_SESSION['role']==='super_admin';
+$navIsUnit=basename(dirname($_SERVER['SCRIPT_NAME']))==='unit'
+    && !($navAdmin && ($navPage==='usage_history.php' || ($navPage==='scan.php' && empty($current_unit_id))));
+$navUnitQuery=$navIsUnit && $navAdmin && !empty($current_unit_id) ? '?unit_id='.(int)$current_unit_id : '';
+$navHome=BASE_URL.($navIsUnit?'/unit/dashboard.php'.$navUnitQuery:'/admin/dashboard.php');
+$navHospital=getSetting('hospital_name','โรงพยาบาลมหาสารคาม');
+$navLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
+$navLogo=preg_match('~^https?://~i',$navLogo)?$navLogo:BASE_URL.'/'.ltrim($navLogo,'/');
+$navUser=$_SESSION['full_name']??'บัญชีผู้ใช้';
+$navRole=$navIsUnit?'คลังประจำหน่วย':'คลังกลาง';
+$navGroups=$navIsUnit?[
+    'งานพัสดุ'=>[
+        ['home',$navHome,'พัสดุประจำหน่วย'],
+        ['qr',BASE_URL.'/unit/scan.php'.$navUnitQuery,'สแกนเบิกใช้'],
+        ['file',$navHome.'#requisitions_tab','ใบขอเบิกคลังกลาง'],
+        ['time',BASE_URL.'/unit/usage_history.php'.$navUnitQuery,'ประวัติเบิกใช้และคืน'],
+        ['transfer',$navHome.'#borrow_tabs','ยืม–คืนพัสดุ'],
     ],
-    'รายงาน' => [[BASE_URL . '/report_pdf.php?type=unit&unit_id=' . (int)$current_unit_id, 'รายงานพัสดุในห้อง']],
-] : [
-    'งานคลัง' => [
-        [BASE_URL . '/admin/stock_in_out.php', 'รับเข้า–จ่ายออกบาร์โค้ด'],
-        [BASE_URL . '/admin/dashboard.php#requisitions_section', 'ใบขอเบิกพัสดุ'],
-        [BASE_URL . '/admin/scan_approve.php', 'สแกน QR อนุมัติ'],
-        [BASE_URL . '/admin/subunits_stock.php', 'สต็อกคลังย่อย'],
-        [BASE_URL . '/unit/usage_history.php', 'ประวัติเบิกใช้แต่ละหน่วย'],
-        [BASE_URL . '/unit/usage_history.php', 'ประวัติเบิกใช้แต่ละหน่วย'],
-        [BASE_URL . '/admin/refill.php', 'เติมพัสดุ (Refill)'],
+    'รายงาน'=>[['pdf',BASE_URL.'/report_pdf.php?type=unit&unit_id='.(int)$current_unit_id,'พัสดุประจำหน่วย PDF']],
+]:[
+    'งานคลัง'=>[
+        ['home',$navHome,'ภาพรวม'],
+        ['box',$navHome.'#inventory','ทะเบียนพัสดุ'],
+        ['transfer',BASE_URL.'/admin/stock_in_out.php','รับเข้า–จ่ายออก'],
+        ['file',$navHome.'#requisitions_section','ใบขอเบิกพัสดุ'],
+        ['qr',BASE_URL.'/admin/scan_approve.php','สแกนอนุมัติใบเบิก'],
+        ['hospital',BASE_URL.'/admin/subunits_stock.php','สต็อกคลังย่อย'],
+        ['time',BASE_URL.'/unit/usage_history.php','ประวัติเบิกใช้แต่ละหน่วย'],
+        ['refill',BASE_URL.'/admin/refill.php','เติมพัสดุ'],
     ],
-    'รายงาน' => [
-        [BASE_URL . '/admin/reports.php', 'รายงานสถิติ'],
-        [BASE_URL . '/report_pdf.php?type=inventory', 'PDF สต็อกคลังกลาง'],
-        [BASE_URL . '/report_pdf.php?type=borrows', 'PDF การยืม–คืน'],
+    'รายงานและเอกสาร'=>[
+        ['chart',BASE_URL.'/admin/reports.php','รายงานสถิติ'],
+        ['folder',BASE_URL.'/admin/documents.php','นำเข้า / ส่งออกเอกสาร'],
+        ['pdf',BASE_URL.'/report_pdf.php?type=inventory','ยอดคลังกลาง PDF'],
+        ['pdf',BASE_URL.'/report_pdf.php?type=borrows','การยืม–คืน PDF'],
     ],
-    'จัดการระบบ' => [
-        [BASE_URL . '/admin/users.php', 'ผู้ใช้งาน'],
-        [BASE_URL . '/admin/units.php', 'หน่วยงาน / แผนก'],
-        [BASE_URL . '/admin/categories.php', 'หมวดหมู่พัสดุ'],
-        [BASE_URL . '/admin/suppliers.php', 'บริษัทผู้จัดหา / นำเข้า'],
-        [BASE_URL . '/admin/settings.php', 'ตั้งค่าระบบ'],
-    ],
+    'จัดการระบบ'=>[
+        ['users',BASE_URL.'/admin/users.php','ผู้ใช้งาน'],
+        ['hospital',BASE_URL.'/admin/units.php','หน่วยงานและแผนก'],
+        ['tags',BASE_URL.'/admin/categories.php','หมวดหมู่พัสดุ'],
+        ['truck',BASE_URL.'/admin/suppliers.php','ผู้จัดหาและนำเข้า'],
+        ['settings',BASE_URL.'/admin/settings.php','ตั้งค่าระบบ'],
+    ]
 ];
+if ($navAdmin && $navIsUnit) {
+    $navGroups['คลังกลาง']=[
+        ['home',BASE_URL.'/admin/dashboard.php','กลับหน้าคลังกลาง'],
+        ['time',BASE_URL.'/unit/usage_history.php','จัดการทุกหน่วยงาน'],
+    ];
+}
 ?>
-<nav class="navbar navbar-expand-lg navbar-dark app-navbar sticky-top no-print" aria-label="เมนูหลัก">
-    <div class="container-fluid">
-        <a class="navbar-brand app-brand" href="<?= h($navHome) ?>">
-            <i class="fa-solid fa-hospital" aria-hidden="true"></i>
-            <span>Hospital Materials<small><?= $navIsUnit ? 'คลังประจำหน่วย' : 'คลังพัสดุกลาง' ?></small></span>
-        </a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#appNavigation" aria-controls="appNavigation" aria-expanded="false" aria-label="เปิดหรือปิดเมนู">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="appNavigation">
-            <ul class="navbar-nav me-auto">
-                <li class="nav-item"><a class="nav-link <?= $navPage === 'dashboard.php' ? 'active' : '' ?>" href="<?= h($navHome) ?>" <?= $navPage === 'dashboard.php' ? 'aria-current="page"' : '' ?>><?= $navIsUnit ? 'พัสดุในห้อง' : 'ภาพรวม' ?></a></li>
-                <?php foreach ($navGroups as $navLabel => $navLinks):
-                    $navGroupActive = false;
-                    foreach ($navLinks as [$navCheckUrl]) {
-                        if (!str_contains($navCheckUrl, '#') && basename(parse_url($navCheckUrl, PHP_URL_PATH)) === $navPage) $navGroupActive = true;
-                    }
-                ?>
-                <li class="nav-item dropdown">
-                    <button class="nav-link dropdown-toggle <?= $navGroupActive ? 'active' : '' ?>" data-bs-toggle="dropdown" type="button" aria-expanded="false"><?= h($navLabel) ?></button>
-                    <ul class="dropdown-menu">
-                        <?php foreach ($navLinks as [$navUrl, $navText]):
-                            $navActive = !str_contains($navUrl, '#') && basename(parse_url($navUrl, PHP_URL_PATH)) === $navPage;
-                        ?>
-                        <li><a class="dropdown-item <?= $navActive ? 'active' : '' ?>" href="<?= h($navUrl) ?>" <?= $navActive ? 'aria-current="page"' : '' ?>><?= h($navText) ?></a></li>
-                        <?php endforeach; ?>
-                    </ul>
-                </li>
-                <?php endforeach; ?>
-            </ul>
-            <div class="dropdown app-account">
-                <button class="btn btn-sm btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa-solid fa-user me-1" aria-hidden="true"></i><span><?= h($_SESSION['full_name'] ?? 'บัญชีผู้ใช้') ?></span></button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                    <?php if ($navIsUnit && $_SESSION['role'] === 'super_admin'): ?>
-                    <li><a class="dropdown-item" href="<?= BASE_URL ?>/admin/dashboard.php">กลับคลังใหญ่</a></li>
-                    <?php endif; ?>
-                    <li><a class="dropdown-item text-danger" href="<?= BASE_URL ?>/logout.php">ออกจากระบบ</a></li>
-                </ul>
-            </div>
+<header class="hm-top no-print">
+    <button type="button" class="hm-menu" aria-controls="hmMenu" aria-label="เปิดหรือปิดเมนู" aria-expanded="false"><?= uiIcon('menu') ?></button>
+    <a class="hm-hospital" href="<?= h($navHome) ?>"><img src="<?= h($navLogo) ?>" alt="" width="34" height="34"><span><?= h($navHospital) ?></span></a>
+    <span class="hm-date"><?= uiIcon('calendar') ?> <?= h(thaiDate(date('Y-m-d'),false)) ?></span>
+    <details class="hm-profile">
+        <summary aria-label="เมนูบัญชีผู้ใช้"><b><?= h(mb_substr(trim($navUser),0,1)) ?></b><span><?= h($navUser) ?><small><?= $navRole ?></small></span></summary>
+        <div><strong><?= h($navUser) ?></strong>
+            <?php if ($navAdmin && $navIsUnit): ?><a href="<?= BASE_URL ?>/admin/dashboard.php"><?= uiIcon('home') ?> กลับหน้าคลังกลาง</a><?php endif ?>
+            <a href="<?= BASE_URL ?>/logout.php"><?= uiIcon('exit') ?> ออกจากระบบ</a>
         </div>
+    </details>
+</header>
+<div class="hm-shade no-print" hidden></div>
+<nav class="hm-rail no-print" id="hmMenu" aria-label="เมนูหลัก">
+    <div class="hm-brand">
+        <a href="<?= h($navHome) ?>"><b><?= uiIcon('box') ?></b><span>Hospital Materials<small><?= $navRole ?></small></span></a>
+        <button type="button" aria-label="ปิดเมนู"><?= uiIcon('close') ?></button>
     </div>
+    <div class="hm-links">
+    <?php foreach ($navGroups as $navLabel=>$navLinks): ?>
+        <div class="hm-section"><?= h($navLabel) ?></div>
+        <?php foreach ($navLinks as [$icon,$navUrl,$navText]):
+            $navActive=!str_contains($navUrl,'#') && basename(parse_url($navUrl,PHP_URL_PATH))===$navPage; ?>
+            <a <?= str_contains($navUrl,'report_pdf.php')?'target="_blank" rel="noopener"':'' ?> href="<?= h($navUrl) ?>" <?= $navActive?'aria-current="page"':'' ?>><?= uiIcon($icon) ?><span><?= h($navText) ?></span></a>
+        <?php endforeach ?>
+    <?php endforeach ?>
+    </div>
+    <a class="hm-exit" href="<?= BASE_URL ?>/logout.php"><?= uiIcon('exit') ?> ออกจากระบบ</a>
 </nav>
+<script src="<?= BASE_URL ?>/assets/navigation.js?v=2"></script>

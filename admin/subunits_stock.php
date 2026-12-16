@@ -174,9 +174,6 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ควบคุมและตรวจติดตามสต็อกคลังย่อย | คลังใหญ่ รพ.มหาสารคาม</title>
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- FontAwesome 6 -->
@@ -220,6 +217,10 @@ $flash = getFlash();
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
+<link rel="stylesheet" href="../assets/typography.css?v=1">
+<link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
 
@@ -244,10 +245,8 @@ $flash = getFlash();
     <!-- Header & Statistics -->
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h3 class="fw-bold text-dark mb-1">
-                <i class="fa-solid fa-network-wired text-teal me-2" style="color: #00796b;"></i>ศูนย์ตรวจติดตามและควบคุมสต็อกคลังย่อย
-            </h3>
-            <p class="text-muted small mb-0">คลังใหญ่มองเห็นยอดคงเหลือของทุกหน่วยงาน และสามารถควบคุมการจ่าย หรือสั่งเติม Refill ได้ทันที</p>
+            <h3 class="fw-bold text-dark mb-1">สต็อกคลังย่อย</h3>
+            <p class="text-muted small mb-0">เลือกหน่วยงานเพื่อตรวจยอดคงเหลือ ปรับยอด หรือเติมพัสดุ</p>
         </div>
 
         <div class="d-flex gap-2">
@@ -309,6 +308,12 @@ $flash = getFlash();
     </div>
 
     <!-- Filters Bar -->
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <a class="btn btn-outline-success" href="<?= BASE_URL ?>/unit/usage_history.php<?= $selected_unit_id>1?'?unit_id='.$selected_unit_id:'' ?>">ประวัติเบิกใช้<?= $selected_unit_id>1?'ของหน่วยนี้':'ทุกหน่วย' ?></a>
+        <?php if ($selected_unit_id>1): ?>
+        <a class="btn btn-success" href="<?= BASE_URL ?>/unit/dashboard.php?unit_id=<?= $selected_unit_id ?>">เปิดคลังประจำหน่วย</a>
+        <?php endif ?>
+    </div>
     <div class="card border-0 shadow-sm rounded-4 p-3 mb-4 bg-white">
         <form method="GET" class="row g-2 align-items-center">
             <!-- คลังย่อย -->
