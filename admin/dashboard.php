@@ -249,7 +249,7 @@ $flash = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>คลังใหญ่ (Super Admin) | ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม</title>
+    <title>คลังใหญ่ (Super Admin) | ระบบจัดการวัสดุ <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -1087,7 +1087,7 @@ $flash = getFlash();
                 <div class="border p-4 rounded-4 bg-light d-inline-block w-100">
                     <div class="d-flex align-items-center justify-content-center mb-2">
                         <img src="<?= BASE_URL . '/' . ltrim(h(getSetting('hospital_logo', 'assets/img/logo.svg')), '/') ?>" alt="Logo" style="width: 28px; height: 28px; object-fit: contain;" class="me-2">
-                        <h6 class="fw-bold mb-0 text-dark"><?= h(getSetting('hospital_name', 'โรงพยาบาลมหาสารคาม')) ?></h6>
+                        <h6 class="fw-bold mb-0 text-dark"><?= h(getSetting('hospital_name', 'โรงพยาบาล')) ?></h6>
                     </div>
                     <div class="small text-muted mb-3">รหัสติดตามและเบิกพัสดุ (สแกนผ่านมือถือได้ทันที)</div>
                     <div id="qrcodeCanvas" class="qr-preview-box mb-3 mx-auto"></div>
@@ -1737,6 +1737,11 @@ $flash = getFlash();
                     <div class="fw-semibold text-dark">ตั้งค่าระบบ & QR URL & โลโก้</div>
                     <small class="text-muted">เปิด/ปิดรับเบิก, โลโก้, ที่อยู่ QR</small>
                 </div>
+            </a>
+            <a href="document_settings.php" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center gap-3">
+                <?= uiIcon('file') ?>
+                <div><div class="fw-semibold text-dark">ตั้งค่าเอกสาร</div>
+                <small class="text-muted">ส่วนราชการ ผู้รับหนังสือ และผู้ลงนาม</small></div>
             </a>
             <a href="<?= BASE_URL ?>/report_pdf.php?type=inventory" target="_blank" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center">
                 <i class="fa-solid fa-file-pdf me-3 text-danger fa-lg" style="width: 24px;"></i>

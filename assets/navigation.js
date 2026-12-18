@@ -49,13 +49,34 @@
     document.addEventListener('click', e => {
         if (!profile.contains(e.target)) profile.open = false;
     });
+    const contact = document.getElementById('hmDev');
+    const trigger = document.getElementById('hmDevOpen');
+    const copy = document.getElementById('hmCopyLine');
+    trigger.onclick = () => {
+        close();
+        copy.textContent = 'คัดลอก';
+        contact.showModal();
+    };
+    contact.querySelector('.dev-head button').onclick = () => contact.close();
+    copy.onclick = async () => {
+        const line = document.getElementById('hmDevLine');
+        try {
+            await navigator.clipboard.writeText(line.textContent);
+            copy.textContent = 'คัดลอกแล้ว';
+        } catch {
+            const selection = window.getSelection();
+            selection.selectAllChildren(line);
+            copy.textContent = document.execCommand('copy') ? 'คัดลอกแล้ว' : 'เลือก ID เพื่อคัดลอก';
+        }
+    };
     document.addEventListener('keydown', e => {
+        if (contact.open) return;
         if (e.key === 'Escape') {
             if (profile.open) { profile.open = false; profile.querySelector('summary').focus(); }
             close();
         }
         if (!shade.hidden && e.key==='Tab') {
-            const first = rail.querySelector('a'), last = rail.querySelector('.hm-exit');
+            const first = rail.querySelector('a'), last = trigger;
             if (e.shiftKey && document.activeElement===first) {e.preventDefault(); last.focus();}
             if (!e.shiftKey && document.activeElement===last) {e.preventDefault(); first.focus();}
         }

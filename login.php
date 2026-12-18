@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?php
     require_once __DIR__.'/includes/ui_icons.php';
-    $loginHospital=getSetting('hospital_name','โรงพยาบาลมหาสารคาม');
+    $loginHospital=getSetting('hospital_name','โรงพยาบาล');
     $loginLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
     if (!preg_match('~^https?://~i',$loginLogo)) $loginLogo=BASE_URL.'/'.ltrim($loginLogo,'/');
     ?>

@@ -1,7 +1,7 @@
 <?php
 /**
  * ออกเอกสารรายงานราชการด้วย mPDF
- * ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม
+ * ระบบจัดการวัสดุ
  */
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/vendor/autoload.php';
@@ -22,6 +22,9 @@ $req_id  = isset($_GET['req_id']) ? (int)$_GET['req_id'] : 0;
 
 require_once __DIR__.'/includes/thai_pdf.php';
 require_once __DIR__.'/includes/report_filter.php';
+require_once __DIR__.'/includes/document_settings.php';
+$doc=documentProfile($type);
+$doc_number=h(($doc['prefix']!=='' ? $doc['prefix'].'/' : '').'....................');
 $partial=false;
 
 // วันที่ปัจจุบันภาษาไทย
@@ -107,23 +110,22 @@ if ($type === 'inventory') {
     $total_qty = 0;
     foreach ($materials as $m) $total_qty += (int)$m['central_stock'];
 
-    $doc_number = "มค ๐๐๓๒.๓๐๑/" . rand(100, 999);
 
     $html = '
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td colspan="2"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td></tr>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($doc['sender']) . '</td></tr>
         <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
         <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปสถานะพัสดุและเวชภัณฑ์คงคลังกลาง</td>
         </tr>
         <tr>
-            <td colspan="2"><strong>เรียน:</strong> ผู้อำนวยการโรงพยาบาลมหาสารคาม</td>
+            <td colspan="2"><strong>เรียน:</strong> ' . h($doc['recipient']) . '</td>
         </tr>
     </table>
 
     <p style="text-indent: 2.5cm; margin-bottom: 8px;">
-        ด้วย กลุ่มงานพัสดุและบำรุงรักษา ได้ดำเนินการตรวจนับยอดคงคลังวัสดุและเวชภัณฑ์กลาง โรงพยาบาลมหาสารคาม ประจำงวด มีรายละเอียดพัสดุคงคลังดังตารางต่อไปนี้
+        ด้วย ' . h($doc['office']) . ' ได้ดำเนินการตรวจนับยอดคงคลังวัสดุและเวชภัณฑ์กลาง ' . h($doc['hospital']) . ' ประจำงวด มีรายละเอียดพัสดุคงคลังดังตารางต่อไปนี้
     </p>
 
     <table class="table-data">
@@ -175,8 +177,8 @@ if ($type === 'inventory') {
             <td class="signature-box">
                 [ &nbsp; ] ทราบ / เห็นชอบ<br><br>
                 ลงชื่อ..............................................................<br>
-                ( นายแพทย์เชี่ยวชาญ )<br>
-                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ( ' . h($doc['signer_name']) . ' )<br>
+                ' . h($doc['signer']) . '<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
@@ -204,18 +206,17 @@ elseif ($type === 'unit') {
     $total_qty = 0;
     foreach ($items as $item) $total_qty += (int)$item['unit_stock'];
 
-    $doc_number = "มค ๐๐๓๒." . str_pad($unit_id, 2, '0', STR_PAD_LEFT) . "/" . rand(100, 999);
 
     $html = '
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($unit['unit_name']) . ' โรงพยาบาลมหาสารคาม</td></tr>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($unit['unit_name']) . ' ' . h($doc['hospital']) . '</td></tr>
         <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
         <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปยอดพัสดุและเวชภัณฑ์ประจำห้องหน่วยงาน</td>
         </tr>
         <tr>
-            <td colspan="2"><strong>เรียน:</strong> หัวหน้ากลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม</td>
+            <td colspan="2"><strong>เรียน:</strong> ' . h($doc['recipient']) . '</td>
         </tr>
     </table>
 
@@ -320,7 +321,7 @@ elseif ($type === 'requisition') {
         <tr>
             <td style="width: 75%; vertical-align: top;">
                 <div style="font-size: 24pt; font-weight: bold; line-height: 1.1;">ใบขอเบิกพัสดุและเวชภัณฑ์</div>
-                <div style="font-size: 17pt; font-weight: bold; color: #004d40;">โรงพยาบาลมหาสารคาม</div>
+                <div style="font-size: 17pt; font-weight: bold; color: #004d40;">' . h($doc['hospital']) . '</div>
                 <div style="font-size: 14pt; color: #555;">เลขที่ใบเบิก: <strong>' . h($req['requisition_no']) . '</strong></div>
             </td>
             <td style="width: 25%; text-align: right; vertical-align: middle;">
@@ -331,6 +332,7 @@ elseif ($type === 'requisition') {
     </table>
 
     <table class="memo-meta" style="margin-top: 5px;">
+        ' . ($doc['recipient']!=='' ? '<tr><td colspan="2"><strong>เรียน:</strong> '.h($doc['recipient']).'</td></tr>' : '') . '
         <tr>
             <td style="width: 50%;"><strong>หน่วยงานที่ขอเบิก:</strong> ' . h($req['unit_name']) . ' (' . h($req['unit_code']) . ')</td>
             <td style="width: 50%;"><strong>วันที่ขอเบิก:</strong> ' . thaiDate($req['request_date'], true) . '</td>
@@ -433,18 +435,17 @@ elseif ($type === 'borrows') {
     ")->fetchAll();
     $borrows = filterReportRows($borrows, $type, $partial);
 
-    $doc_number = "มค ๐๐๓๒.๓๐๑/ว " . rand(100, 999);
 
     $html = '
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td colspan="2"><strong>ส่วนราชการ:</strong> กลุ่มงานพัสดุและบำรุงรักษา โรงพยาบาลมหาสารคาม โทร. ๐๔๓-๗๑๑๗๕๐</td></tr>
+            <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($doc['sender']) . '</td></tr>
         <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
         <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปประวัติการยืม-คืนพัสดุและเวชภัณฑ์ระหว่างหน่วยงาน</td>
         </tr>
         <tr>
-            <td colspan="2"><strong>เรียน:</strong> ผู้อำนวยการโรงพยาบาลมหาสารคาม</td>
+            <td colspan="2"><strong>เรียน:</strong> ' . h($doc['recipient']) . '</td>
         </tr>
     </table>
 
@@ -496,8 +497,8 @@ elseif ($type === 'borrows') {
             <td class="signature-box">
                 [ &nbsp; ] ทราบ<br><br>
                 ลงชื่อ..............................................................<br>
-                ( นายแพทย์เชี่ยวชาญ )<br>
-                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ( ' . h($doc['signer_name']) . ' )<br>
+                ' . h($doc['signer']) . '<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
@@ -542,19 +543,19 @@ elseif ($type === 'valuation') {
     <div class="memo-header">บันทึกข้อความ</div>
     <table class="memo-meta">
         <tr>
-            <td style="width: 50%;"><strong>ส่วนราชการ:</strong> งานคลังพัสดุและเวชภัณฑ์ โรงพยาบาลมหาสารคาม</td>
+            <td style="width: 50%;"><strong>ส่วนราชการ:</strong> ' . h($doc['sender']) . '</td>
             <td style="width: 50%;"><strong>วันที่:</strong> ' . $todayThai . '</td>
         </tr>
         <tr>
             <td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปมูลค่าคงคลัง มูลค่ารวมรับ และมูลค่ารวมจ่ายของหน่วยเบิกย่อยและคลังใหญ่</td>
         </tr>
         <tr>
-            <td colspan="2"><strong>เรียน:</strong> ผู้อำนวยการโรงพยาบาลมหาสารคาม</td>
+            <td colspan="2"><strong>เรียน:</strong> ' . h($doc['recipient']) . '</td>
         </tr>
     </table>
 
     <p style="text-indent: 2.5cm; margin-bottom: 8px;">
-        งานคลังพัสดุและเวชภัณฑ์ ขอรายงานสรุปมูลค่าคงคลังปัจจุบัน มูลค่ารวมรับ และมูลค่ารวมจ่ายของคลังใหญ่และหน่วยเบิกย่อยทุกแผนก เพื่อใช้ในการบริหารจัดการพัสดุและควบคุมงบประมาณทางการแพทย์ ดังรายการต่อไปนี้
+        ' . h($doc['office']) . ' ขอรายงานสรุปมูลค่าคงคลังปัจจุบัน มูลค่ารวมรับ และมูลค่ารวมจ่ายของคลังใหญ่และหน่วยเบิกย่อยทุกแผนก เพื่อใช้ในการบริหารจัดการพัสดุและควบคุมงบประมาณทางการแพทย์ ดังรายการต่อไปนี้
     </p>
 
     <table class="table-data">
@@ -601,8 +602,8 @@ elseif ($type === 'valuation') {
             <td class="signature-box">
                 [ &nbsp; ] ทราบ<br><br>
                 ลงชื่อ..............................................................<br>
-                ( นายแพทย์เชี่ยวชาญ )<br>
-                ผู้อำนวยการโรงพยาบาลมหาสารคาม<br>
+                ( ' . h($doc['signer_name']) . ' )<br>
+                ' . h($doc['signer']) . '<br>
                 วันที่ ......../......../..............
             </td>
         </tr>
@@ -610,13 +611,13 @@ elseif ($type === 'valuation') {
 }
 
 $mpdf = hospitalPdf($type==='borrows'?'A4-L':'A4');
-$mpdf->SetFooter('โรงพยาบาลมหาสารคาม – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
+$mpdf->SetFooter(str_replace('|','｜',$doc['hospital']).' – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
 if ($partial) {
     $html=str_replace('<table class="table-data">','<div style="font-size:13pt">เฉพาะรายการที่เลือก</div><table class="table-data">',$html);
 }
 $fullHtml = $stylesheet . $html;
 $mpdf->WriteHTML($fullHtml);
 
-$filename = "mhk_report_" . $type . "_" . date('Ymd_His') . ".pdf";
+$filename = "hospital_report_" . $type . "_" . date('Ymd_His') . ".pdf";
 $mpdf->Output($filename, \Mpdf\Output\Destination::INLINE);
 exit;

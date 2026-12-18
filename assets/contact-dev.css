@@ -1,0 +1,35 @@
+#hmMenu #hmDevOpen {
+    display:flex; align-items:center; justify-content:center; gap:9px;
+    flex:none; width:calc(100% - 24px); min-height:40px; margin:0 12px 12px;
+    border:0; border-radius:8px; background:transparent; color:#c5e5e7;
+    font:inherit; font-size:14px; cursor:pointer;
+}
+#hmMenu #hmDevOpen:hover {background:#ffffff14;color:white}
+#hmDevOpen svg,#hmDev svg {width:19px;height:19px}
+#hmDev {
+    box-sizing:border-box; width:min(820px,94vw); max-height:88dvh; overflow:auto;
+    margin:auto; padding:0; border:none; border-radius:20px; background:white;
+    color:#173742; font:inherit; font-size:15px; line-height:1.5;
+    box-shadow:0 20px 70px #0b253e42;
+}
+#hmDev::backdrop {background:#0b233a99}
+#hmDev .dev-head,#hmDev .dev-name,#hmDev .dev-row {display:flex;align-items:center;gap:12px}
+#hmDev .dev-head {background:#123c48;color:white;padding:14px 20px;justify-content:space-between;font-size:19px}
+#hmDev button {display:grid;place-items:center;border:none;border-radius:9px;font:inherit;cursor:pointer}
+#hmDev .dev-head button {width:36px;height:36px;color:white;background:#ffffff20;padding:0}
+#hmDev .dev-person {padding:18px 22px}
+#hmDev .dev-person + .dev-person {border-top:1px solid #dce7eb}
+@media (min-width:760px) {
+    #hmDev[open] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    #hmDev .dev-head {grid-column:1 / -1}
+    #hmDev .dev-person + .dev-person {border-top:0;border-left:1px solid #dce7eb}
+}
+#hmDev .dev-name {margin-bottom:12px;color:#536b76}
+#hmDev .dev-name strong {font-size:17px;color:#163943}
+#hmDev .dev-name b {display:grid;place-items:center;border-radius:50%;width:46px;height:46px;background:#dcf5ec;color:#136653}
+#hmDev .dev-person:last-child b {background:#e5efff;color:#315b93}
+#hmDev .dev-row {min-height:36px;flex-wrap:wrap;gap:6px}
+#hmDev .dev-row span:first-child {width:64px;color:#56717e}
+#hmDev a {color:#006d63;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px}
+#hmDev #hmCopyLine {background:#e3f4ef;color:#075d50;font-size:14px;margin-left:auto;padding:6px 10px}
+#hmDevLine {user-select:all}

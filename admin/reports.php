@@ -247,7 +247,7 @@ foreach ($valuation_reports as $vr) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบประมวลผลรายงานสถิติและมูลค่าเวชภัณฑ์ | คลังใหญ่ รพ.มหาสารคาม</title>
+    <title>ระบบประมวลผลรายงานสถิติและมูลค่าเวชภัณฑ์ | คลังใหญ่ <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -295,6 +295,7 @@ foreach ($valuation_reports as $vr) {
 <link rel="stylesheet" href="../assets/print-thai.css?v=2">
 </head>
 <body>
+    <div class="d-none d-print-block text-center fw-bold"><?= h(getSetting('hospital_name','โรงพยาบาล')) ?></div>
 
 <?php renderLoadingScreen(); ?>
 

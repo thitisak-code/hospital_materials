@@ -11,7 +11,7 @@ $layout_type = $_POST['layout_type'] ?? $_GET['layout_type'] ?? 'a4_3col';
 $copies_input = $_POST['copies'] ?? $_GET['copies'] ?? [];
 
 // ดึงการตั้งค่าองค์กรและ QR Base URL
-$hospital_name = getSetting('hospital_name', 'โรงพยาบาลมหาสารคาม');
+$hospital_name = getSetting('hospital_name', 'โรงพยาบาล');
 $hospital_logo = getSetting('hospital_logo', 'assets/img/logo.svg');
 $site_url      = getQrBaseUrl();
 

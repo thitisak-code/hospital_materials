@@ -252,7 +252,7 @@ function renderLoadingScreen() {
         return;
     }
     $logo = getSetting('hospital_logo', 'assets/img/logo.svg');
-    $name = getSetting('hospital_name', 'โรงพยาบาลมหาสารคาม');
+    $name = getSetting('hospital_name', 'โรงพยาบาล');
     $logoUrl = (strpos($logo, 'http') === 0) ? $logo : BASE_URL . '/' . ltrim($logo, '/');
     ?>
     <!-- System Loading Screen Overlay -->

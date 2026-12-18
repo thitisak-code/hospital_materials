@@ -6,7 +6,7 @@ $navIsUnit=basename(dirname($_SERVER['SCRIPT_NAME']))==='unit'
     && !($navAdmin && ($navPage==='usage_history.php' || ($navPage==='scan.php' && empty($current_unit_id))));
 $navUnitQuery=$navIsUnit && $navAdmin && !empty($current_unit_id) ? '?unit_id='.(int)$current_unit_id : '';
 $navHome=BASE_URL.($navIsUnit?'/unit/dashboard.php'.$navUnitQuery:'/admin/dashboard.php');
-$navHospital=getSetting('hospital_name','โรงพยาบาลมหาสารคาม');
+$navHospital=getSetting('hospital_name','โรงพยาบาล');
 $navLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
 $navLogo=preg_match('~^https?://~i',$navLogo)?$navLogo:BASE_URL.'/'.ltrim($navLogo,'/');
 $navUser=$_SESSION['full_name']??'บัญชีผู้ใช้';
@@ -34,6 +34,7 @@ $navGroups=$navIsUnit?[
     'รายงานและเอกสาร'=>[
         ['chart',BASE_URL.'/admin/reports.php','รายงานสถิติ'],
         ['folder',BASE_URL.'/admin/documents.php','นำเข้า / ส่งออกเอกสาร'],
+        ['file',BASE_URL.'/admin/warehouse_forms.php','แบบรายงานคลังและใบพัสดุ'],
         ['pdf',BASE_URL.'/report_pdf.php?type=inventory','ยอดคลังกลาง PDF'],
         ['pdf',BASE_URL.'/report_pdf.php?type=borrows','การยืม–คืน PDF'],
     ],
@@ -43,6 +44,7 @@ $navGroups=$navIsUnit?[
         ['tags',BASE_URL.'/admin/categories.php','หมวดหมู่พัสดุ'],
         ['truck',BASE_URL.'/admin/suppliers.php','ผู้จัดหาและนำเข้า'],
         ['settings',BASE_URL.'/admin/settings.php','ตั้งค่าระบบ'],
+        ['file',BASE_URL.'/admin/document_settings.php','ตั้งค่าเอกสาร'],
     ]
 ];
 if ($navAdmin && $navIsUnit) {
@@ -80,5 +82,28 @@ if ($navAdmin && $navIsUnit) {
     <?php endforeach ?>
     </div>
     <a class="hm-exit" href="<?= BASE_URL ?>/logout.php"><?= uiIcon('exit') ?> ออกจากระบบ</a>
+    <button type="button" id="hmDevOpen" aria-haspopup="dialog" aria-controls="hmDev"><?= uiIcon('users') ?> Contact Dev</button>
 </nav>
-<script src="<?= BASE_URL ?>/assets/navigation.js?v=2"></script>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/contact-dev.css?v=2">
+<dialog id="hmDev" aria-labelledby="hmDevTitle" class="no-print">
+    <div class="dev-head">
+        <strong id="hmDevTitle">ติดต่อผู้พัฒนา</strong>
+        <button type="button" aria-label="ปิด" autofocus><?= uiIcon('close') ?></button>
+    </div>
+    <?php foreach ([
+        ['MT','Mak Thitisak','แม็ก ฐิติศักดิ์','thitisak.dev@gmail.com','0650574758','thitisak_mak'],
+        ['TS','Tamayari Swatpong','เมธา สวาทพงษ์','tamayari@gmail.com','0910526937',null],
+    ] as [$devInitials,$devName,$devThai,$devMail,$devPhone,$devLine]): ?>
+    <div class="dev-person">
+        <div class="dev-name"><b aria-hidden="true"><?= $devInitials ?></b><div><strong><?= h($devName) ?></strong><br><?= h($devThai) ?></div></div>
+        <div class="dev-row"><span>อีเมล</span><a href="mailto:<?= h($devMail) ?>"><?= h($devMail) ?></a></div>
+        <div class="dev-row"><span>โทร</span><a href="tel:<?= $devPhone ?>"><?= $devPhone ?></a></div>
+        <?php if ($devLine): ?>
+        <div class="dev-row"><span>LINE ID</span><span id="hmDevLine"><?= h($devLine) ?></span>
+            <button type="button" id="hmCopyLine" aria-live="polite">คัดลอก</button>
+        </div>
+        <?php endif ?>
+    </div>
+    <?php endforeach ?>
+</dialog>
+<script src="<?= BASE_URL ?>/assets/navigation.js?v=3"></script>

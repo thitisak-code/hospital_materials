@@ -66,7 +66,9 @@ function docCell(DOMElement $cell,$value): void {
     $parent->appendChild($doc->createElementNS($cell->namespaceURI,$tag))->appendChild($doc->createTextNode((string)$value));
 }
 
-function docWorkbook(string $kind,int $year,array $lines,string $hospital): string {
+require_once __DIR__.'/excel_layout.php';
+
+function docWorkbook(string $kind,int $year,array $lines,string $hospital,?array $import=null,string $office=''): string {
     if (!in_array($kind,['network','plan3','plan6'],true)) throw new DomainException('ไม่พบแบบฟอร์ม');
     if (count($lines)>5000) throw new DomainException('รองรับไม่เกิน 5,000 รายการ');
     $path=tempnam(sys_get_temp_dir(),'hmd');
@@ -74,78 +76,20 @@ function docWorkbook(string $kind,int $year,array $lines,string $hospital): stri
     try {
         if (!copy(__DIR__."/../assets/document_forms/$kind.xlsx",$path) || $zip->open($path)!==true)
             throw new RuntimeException('Template unavailable');
-        $network=$kind==='network';
-        $n=$kind==='plan6'?6:3;
-        $start=$network?6:7;
-        $cols=[...range('A','Z'),'AA'];
-        $months=['ตุลาคม','พฤศจิกายน','ธันวาคม','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน'];
-        if (!$lines) $lines=array_fill(0,20,[]);
-        $last=$start+count($lines)-1;
-        for ($sheet=1;$sheet<=($network?2:1);$sheet++) {
-            $file="xl/worksheets/sheet$sheet.xml";
-            $dom=new DOMDocument();
-            $dom->loadXML($zip->getFromName($file));
-            $data=$dom->getElementsByTagName('sheetData')->item(0);
-            $model=$data->lastChild;
-            $data->removeChild($model);
-            $width=$network?($sheet===1?5:27):12+$n;
-            $dom->getElementsByTagName('dimension')->item(0)->setAttribute('ref','A1:'.$cols[$width-1].($last+1));
-            $headers=['A2'=>$hospital.' • ปีงบประมาณ '.$year];
-            if (!$network) {
-                $headers['A3']="ประจำปีงบประมาณ $year";
-                $headers['D4']="อัตราการใช้ย้อนหลัง $n ปี";
-                for ($j=0;$j<$n;$j++) $headers[$cols[3+$j].'6']='ปี '.($year-$n+$j);
-                foreach ([3,5,7] as $j) $headers[$cols[$n+$j].'6']="ปี $year".($j===7?' (บาท)':'');
-            } elseif ($sheet===1) {
-                $headers['C5']="แผนการเบิกจ่าย $year";
-                $headers['D5']="ผลการจ่าย $year";
-            } else {
-                foreach ($months as $j=>$month) $headers[$cols[2+2*$j].'4']=$month.' '.($year-($j<3?1:0));
-            }
-            foreach ($data->getElementsByTagName('c') as $cell) {
-                $ref=$cell->getAttribute('r');
-                if (isset($headers[$ref])) docCell($cell,$headers[$ref]);
-            }
-            $totals=array_fill(0,$width,0);
-            for ($i=$start;$i<=$last+1;$i++) {
-                $line=$lines[$i-$start]??[];
-                $values=[$i-$start+1,...$line];
-                if ($i>$last) {
-                    $values=['รวมทั้งสิ้น',null];
-                    for ($j=$network?2:7+$n;$j<$width;$j++) {
-                        $c=$cols[$j];
-                        $values[$j]=["SUM($c$start:$c$last)",$totals[$j]];
-                    }
-                    if ($network && $sheet===1) $values[4]=["IFERROR(D$i*100/C$i,0)",0];
-                } elseif ($network) {
-                    $sum=array_sum(array_slice($line,2));
-                    if ($sheet===1) {
-                        $values=[$values[0],$line[0]??null,null,["'เบิกจ่าย สอ.(4ชุด)'!AA$i",$sum],["IFERROR(D$i*100/C$i,0)",0]];
-                    } else {
-                        $values=[$values[0],$line[0]??null,...array_slice($line,2)];
-                        $values[26]=["SUM(C$i:Z$i)",$sum];
-                    }
-                } else {
-                    $use=$cols[$n+3]; $stock=$cols[$n+4]; $qty=$cols[$n+5]; $price=$cols[$n+6]; $amount=$cols[$n+7];
-                    $values[$n+5]=["MAX(0,$use$i-$stock$i)",0];
-                    $values[$n+7]=["$qty$i*$price$i",0];
-                    for ($j=8;$j<=11;$j++) $values[$n+$j]=["$amount$i/4",0];
-                }
-                $row=$model->cloneNode(true);
-                $data->appendChild($row);
-                $row->setAttribute('r',(string)$i);
-                foreach ($row->getElementsByTagName('c') as $cell) {
-                    $c=rtrim($cell->getAttribute('r'),'0123456789');
-                    $cell->setAttribute('r',$c.$i);
-                    $j=array_search($c,$cols,true);
-                    if ($j===false || $j>=$width) continue;
-                    $v=$values[$j]??null;
-                    docCell($cell,$v);
-                    if ($i<=$last && $j>=2) $totals[$j]+=is_array($v)?$v[1]:(float)$v;
-                }
-            }
-            $zip->addFromString($file,$dom->saveXML());
+        $lines=docExcelRows($kind,$lines,$import);
+        $workbook=new DOMDocument();
+        $workbook->loadXML($zip->getFromName('xl/workbook.xml'),LIBXML_NONET);
+        $names=$workbook->getElementsByTagName('definedNames')->item(0);
+        foreach ($workbook->getElementsByTagName('sheet') as $index=>$sheet) {
+            $headers=docExcelHeaders($kind,$index+1,$year,$hospital,$office,$import);
+            $area=docExcelSheet($zip,$kind,$index+1,$lines,$headers,$import,!$lines);
+            $name=$workbook->createElementNS($names->namespaceURI,'definedName');
+            $name->setAttribute('name','_xlnm.Print_Area');
+            $name->setAttribute('localSheetId',(string)$index);
+            $name->textContent="'".$sheet->getAttribute('name')."'!".$area;
+            $names->appendChild($name);
         }
+        $zip->addFromString('xl/workbook.xml',$workbook->saveXML());
         $styles=new DOMDocument();
         $styles->loadXML($zip->getFromName('xl/styles.xml'),LIBXML_NONET);
         foreach ($styles->getElementsByTagName('font') as $font) {

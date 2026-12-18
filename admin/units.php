@@ -99,7 +99,7 @@ $flash = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>จัดการหน่วยงาน/แผนก | Super Admin โรงพยาบาลมหาสารคาม</title>
+    <title>จัดการหน่วยงาน/แผนก | Super Admin <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">

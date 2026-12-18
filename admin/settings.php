@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $req_enabled       = isset($_POST['requisition_enabled']) ? '1' : '0';
         $closed_reason     = trim($_POST['requisition_closed_reason'] ?? '');
         $site_url          = trim($_POST['site_url'] ?? '');
-        $hospital_name     = trim($_POST['hospital_name'] ?? 'โรงพยาบาลมหาสารคาม');
+        $hospital_name     = trim($_POST['hospital_name'] ?? 'โรงพยาบาล');
         $enable_loading    = isset($_POST['enable_loading_screen']) ? '1' : '0';
 
         updateSetting($pdo, 'requisition_enabled', $req_enabled);
@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $req_enabled       = getSetting('requisition_enabled', '1');
 $closed_reason     = getSetting('requisition_closed_reason', 'ระบบคลังกลางปิดรับการขอเบิกชั่วคราวเนื่องจากอยู่ระหว่างการตรวจนับสต็อกประจำงวด');
 $site_url          = getSetting('site_url', '');
-$hospital_name     = getSetting('hospital_name', 'โรงพยาบาลมหาสารคาม');
+$hospital_name     = getSetting('hospital_name', 'โรงพยาบาล');
 $hospital_logo     = getSetting('hospital_logo', 'assets/img/logo.svg');
 $enable_loading    = getSetting('enable_loading_screen', '1');
 
@@ -68,7 +68,7 @@ $flash             = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ตั้งค่าระบบ (System Settings) | Super Admin โรงพยาบาลมหาสารคาม</title>
+    <title>ตั้งค่าระบบ (System Settings) | Super Admin <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -240,6 +240,7 @@ $flash             = getFlash();
             <h2 class="h3 fw-bold mb-1 text-dark">ตั้งค่าระบบ</h2>
             <p class="text-muted small mb-0">กำหนดการรับใบเบิก ลิงก์สำหรับ QR และข้อมูลที่แสดงบนเว็บไซต์</p>
         </div>
+        <a href="document_settings.php" class="btn btn-outline-success">ตั้งค่าเอกสาร</a>
     </div>
 
     <form method="POST" action="" enctype="multipart/form-data">

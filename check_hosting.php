@@ -1,7 +1,7 @@
 <?php
 /**
  * หน้าตรวจสอบความพร้อมของ Web Hosting (Hosting Diagnostic & Self-Check Tool)
- * ระบบจัดการวัสดุและเวชภัณฑ์ โรงพยาบาลมหาสารคาม
+ * ระบบจัดการวัสดุและเวชภัณฑ์
  * 
  * ใช้สำหรับตรวจสอบปัญหาเมื่ออัปโหลดเว็บไซต์ขึ้นโฮสต์จริง (cPanel / DirectAdmin / Plesk / Cloud)
  * เปิดผ่านเบราว์เซอร์: http(s)://your-domain.com/check_hosting.php
@@ -210,7 +210,7 @@ $checks[] = [
                 <i class="fa-solid fa-server fa-3x text-primary"></i>
             </div>
             <h3 class="fw-bold text-dark mb-1">ระบบตรวจสอบความพร้อมการติดตั้งบน Web Hosting</h3>
-            <p class="text-muted mb-0">ระบบจัดการวัสดุและเวชภัณฑ์ โรงพยาบาลมหาสารคาม</p>
+            <p class="text-muted mb-0">ระบบจัดการวัสดุและเวชภัณฑ์</p>
         </div>
 
         <!-- Checklist -->

@@ -24,7 +24,7 @@ function docText(SimpleXMLElement $node): string {
     return trim($value);
 }
 
-function docSheet(ZipArchive $zip, int $number, array $strings): array {
+function docSheet(ZipArchive $zip, int $number, array $strings, ?array &$formulas=null): array {
     $sheet = docXml($zip, "xl/worksheets/sheet$number.xml");
     $rows = [];
     foreach ($sheet->sheetData->row as $row) {
@@ -32,6 +32,7 @@ function docSheet(ZipArchive $zip, int $number, array $strings): array {
         foreach ($row->c as $cell) {
             if (!preg_match('/^([A-Z]|AA)\d+$/D', (string)$cell->attributes()->r, $m)) continue;
             $col = $m[1];
+            if ($formulas!==null && isset($cell->f)) $formulas[$i][$col]=true;
             $v = (string)$cell->v;
             if (isset($cell->f) && $v==='') {
                 // Generated totals need no cached values. Never execute uploaded formulas.
@@ -73,7 +74,8 @@ function docImport(string $path, string $ext, int $year): array {
     if ($zip->locateName('xl/sharedStrings.xml')!==false) {
         foreach (docXml($zip,'xl/sharedStrings.xml')->si as $s) $strings[]=docText($s);
     }
-    $sheet=docSheet($zip,1,$strings);
+    $formulas=$layout=[];
+    $sheet=docSheet($zip,1,$strings,$formulas);
     $rows=$warnings=$years=[];
     $title=$sheet[1]['A']??'';
     if (str_contains($title,'แผนปฏิบัติการจัดซื้อ') && str_contains($sheet[4]['B']??'','รายการ')) {
@@ -102,6 +104,15 @@ function docImport(string $path, string $ext, int $year): array {
             $qty=docNumber($r,chr(70+$n),$i,true)??max(0,$use-$stock);
             $price=docNumber($r,chr(71+$n),$i);
             $amount=docNumber($r,chr(72+$n),$i,true)??($qty*$price);
+            foreach (range(chr(70+$n),chr(76+$n)) as $c) {
+                if (isset($r[$c]) && !isset($formulas[$i][$c]) && $c!==chr(71+$n))
+                    $layout['fixed'][count($rows)][$c]=docNumber($r,$c,$i);
+            }
+            // A manually specified zero amount may intentionally leave all instalments blank.
+            if (($layout['fixed'][count($rows)][chr(72+$n)]??null)===0.0) {
+                foreach (range(chr(73+$n),chr(76+$n)) as $c)
+                    if (!array_key_exists($c,$r)) $layout['fixed'][count($rows)][$c]=null;
+            }
             array_push($line,$use,$stock,$qty,$price,$amount);
             foreach (range(chr(73+$n),chr(76+$n)) as $c) $line[]=docNumber($r,$c,$i,true)??($amount/4);
             $rows[]=$line;
@@ -116,7 +127,11 @@ function docImport(string $path, string $ext, int $year): array {
         $key=fn($name)=>preg_replace('/\s+/u','',$name);
         $units=[];
         foreach ($sheet as $i=>$r) {
-            if ($i<6 || str_starts_with($r['A']??'','รวม')) continue;
+            if ($i<6) continue;
+            if (str_starts_with($r['A']??'','รวม')) {
+                $layout['summarySlots']??=min(5000,$i-6);
+                continue;
+            }
             if (empty($r['B'])) {
                 if (isset($r['C'])) throw new DomainException("กรุณาใส่ชื่อหน่วยงานที่ B$i");
                 continue;
@@ -125,6 +140,7 @@ function docImport(string $path, string $ext, int $year): array {
             if (isset($units[$id])) throw new DomainException("ชื่อหน่วยซ้ำที่ B$i");
             $units[$id]=[$r['B'],docNumber($r,'C',$i)];
         }
+        $layout['summaryCount']=count($units);
         $headers=['หน่วยงาน','แผน (บาท)','จ่ายรวม','ร้อยละ'];
         foreach (range('C','Z',2) as $c) {
             $month=$monthly[4][$c]??'';
@@ -153,6 +169,6 @@ function docImport(string $path, string $ext, int $year): array {
         throw new DomainException("ปีในเอกสารคือ {$match[0]} กรุณาเลือกปีให้ตรง");
     if (!$rows) throw new DomainException('แบบฟอร์มยังไม่มีรายการ กรุณากรอกข้อมูลก่อนนำเข้า');
     if (count($rows)>5000) throw new DomainException('รองรับสูงสุด 5,000 รายการ');
-    return compact('kind','headers','rows','warnings','title');
+    return compact('kind','headers','rows','warnings','title','layout');
 }
 

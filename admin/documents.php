@@ -6,6 +6,7 @@ require_once __DIR__.'/../includes/document_import.php';
 require_once __DIR__.'/../includes/document_store.php';
 require_once __DIR__.'/../includes/document_export.php';
 require_once __DIR__.'/../includes/document_pdf.php';
+require_once __DIR__.'/../includes/document_settings.php';
 
 function sendDocument(string $name,string $bytes,bool $pdf): never {
     header('X-Content-Type-Options: nosniff');
@@ -30,15 +31,34 @@ try {
     }
     if (isset($_GET['export'])) {
         $kind=$_GET['export'];
-        $hospital=getSetting('hospital_name','โรงพยาบาล');
+        $hospital=documentHospital();
+        $office=trim((string)($_GET['office']??''));
+        if (mb_strlen($office)>120) throw new DomainException('ชื่อหน่วยงานต้องไม่เกิน 120 ตัวอักษร');
+        if ($kind==='saved') {
+            $saved=docFetch($pdo,$id);
+            $year=(int)$saved['fiscal_year'];
+            $doc=json_decode($saved['parsed'],true,512,JSON_THROW_ON_ERROR);
+            $kind=$doc['kind'];
+            if (!in_array($kind,['network','plan3','plan6'],true)) throw new DomainException('กรุณาเลือกไฟล์ Excel');
+            // Earlier imports did not store formula overrides or the summary roster.
+            if (!isset($doc['layout'])) {
+                $path=tempnam(sys_get_temp_dir(),'xls');
+                if (!$path) throw new RuntimeException('Cannot create workbook scratch file');
+                try {
+                    file_put_contents($path,docFetch($pdo,$id,true)['original']);
+                    $doc=docImport($path,'xlsx',$year);
+                } finally { unlink($path); }
+            }
+            sendDocument("$kind-$year-rebuilt.xlsx",docWorkbook($kind,$year,$doc['rows'],$hospital,$doc,$office),false);
+        }
         if (in_array($kind,['departments','details','inspection'],true)) {
             $month=(int)($_GET['month']??0);
             $report=docReport($pdo,$kind,$year,trim($_GET['invoice']??''),$month);
-            sendDocument("$kind-$year-$month.pdf",docPdf($report,$year,$hospital,$month),true);
+            sendDocument("$kind-$year-$month.pdf",docPdf($report,$year,$hospital,$month,documentProfile($kind)['recipient']),true);
         }
         if (!in_array($kind,['plan3','plan6','network'],true)) throw new DomainException('ไม่พบแบบเอกสาร');
         $lines=isset($_GET['blank'])?[]:docLive($pdo,$kind,$year);
-        sendDocument("$kind-$year.xlsx",docWorkbook($kind,$year,$lines,$hospital),false);
+        sendDocument("$kind-$year.xlsx",docWorkbook($kind,$year,$lines,$hospital,null,$office),false);
     }
     if ($_SERVER['REQUEST_METHOD']==='POST') {
         try { verifyFormToken(); } catch (RuntimeException $e) { throw new DomainException($e->getMessage()); }
@@ -103,6 +123,7 @@ small,.hint{color:#536879;font-size:.88rem}
 <main>
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
 <h1 class="mb-0">นำเข้า / ส่งออกเอกสาร</h1>
+<a class="btn btn-success" href="warehouse_forms.php">แบบรายงานคลังและใบพัสดุ 7 แบบ</a>
 <form class="d-flex align-items-center gap-2"><label for="year">ปีงบประมาณ พ.ศ.</label>
 <input class="form-control" style="width:105px" required type="number" min="2500" max="2699" id="year" name="year" value="<?= $year ?>">
 <button class="btn btn-outline-success">แสดงปีนี้</button></form></div>
@@ -127,6 +148,8 @@ small,.hint{color:#536879;font-size:.88rem}
 <option value="departments">PDF · สรุปการจ่ายแยกหน่วยงาน</option>
 <option value="details">PDF · รายละเอียดการจ่ายคลังกลาง</option>
 <option value="inspection">PDF · ใบตรวจรับพัสดุ (ร่าง)</option></select>
+<label class="d-block mb-3" id="excelOffice">ชื่อหน่วยงานบนหัวแผนจัดซื้อ
+<input type="text" class="form-control" name="office" maxlength="120" placeholder="เช่น งานวัสดุการแพทย์"></label>
 <select id="month" name="month" class="form-select mb-3" aria-label="ช่วงเวลารายงาน PDF">
 <option value="0">ทั้งปีงบประมาณ</option>
 <?php foreach ([10,11,12,...range(1,9)] as $m): ?>
@@ -148,6 +171,14 @@ $network=$doc['kind']==='network'; ?>
 <a class="btn btn-outline-success" target="_blank" rel="noopener" href="?download=<?= $id ?>">ดาวน์โหลดต้นฉบับ</a></div>
 <?php foreach (array_slice($doc['warnings'],0,10) as $warning): ?><div class="alert alert-warning py-2 mt-2"><?= h($warning) ?></div><?php endforeach ?>
 <?php if ($doc['rows']): ?>
+<form class="border rounded-3 p-3 mt-3" method="get" target="_blank" rel="noopener">
+<input type="hidden" name="id" value="<?= (int)$id ?>">
+<input type="hidden" name="export" value="saved">
+<div class="d-flex flex-wrap align-items-center gap-2">
+<?php if (!$network): ?><input class="form-control" style="max-width:320px" name="office" maxlength="120" aria-label="ชื่อหน่วยงานบนหัวแผน" placeholder="ชื่อหน่วยงานบนหัวแผน (ถ้ามี)"><?php endif ?>
+<button class="btn btn-success">ส่งออก Excel จากข้อมูลที่นำเข้า</button></div>
+<div class="hint mt-2">ใช้ข้อมูลของไฟล์นี้และชื่อโรงพยาบาลจากการตั้งค่า คำนวณสูตรใหม่โดยคงตัวเลขที่กรอกเองไว้ ไม่มีผลต่อสต็อก</div>
+</form>
 <p class="mt-3"><strong><?= count($doc['rows']) ?> <?= $network?'หน่วยงาน':'รายการ' ?></strong>
 · <?= $network?'จ่ายรวม':'มูลค่าแผน' ?> <?= number_format(array_sum(array_column($doc['rows'],$network?2:count($doc['headers'])-5)),2) ?> บาท</p>
 <div class="gridbox"><table class="table table-bordered table-sm table-hover mb-0"><thead><tr>
@@ -178,6 +209,10 @@ function changeForm(){
  invoice.hidden=invoice.disabled=k!=='inspection';
  invoice.required=!invoice.disabled;
  const excel=['plan3','plan6','network'].includes(k);
+ const office=document.getElementById('excelOffice');
+ office.classList.toggle('d-none',!k.startsWith('plan'));
+ office.classList.toggle('d-block',k.startsWith('plan'));
+ office.querySelector('input').disabled=!k.startsWith('plan');
  document.querySelector('#blank').hidden=!excel;
  const month=document.querySelector('#month');
  month.hidden=month.disabled=excel;

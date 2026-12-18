@@ -35,7 +35,7 @@ function docReport(PDO $db,string $kind,int $year,string $invoice,int $month=0):
     return ['รายละเอียดการจ่ายวัสดุคลังกลาง',['วันที่','อ้างอิง',...$headers],$data];
 }
 
-function docPdf(array $report,int $year,string $hospital,int $month=0): string {
+function docPdf(array $report,int $year,string $hospital,int $month=0,string $recipient=''): string {
     require_once __DIR__.'/../vendor/autoload.php';
     [$title,$headers,$rows]=$report;
     if (!$rows) throw new DomainException('ไม่พบรายการในช่วงปีหรือเลขอ้างอิงที่เลือก');
@@ -44,7 +44,8 @@ function docPdf(array $report,int $year,string $hospital,int $month=0): string {
     $pdf->SetFooter('หน้า {PAGENO} / {nbpg}');
     $period=$month?DOC_MONTHS[$month].' '.($year-($month>=10)):'ตุลาคม '.($year-1).' – กันยายน '.$year;
     $pdf->WriteHTML('<style>body,table{font-family:hmsarabun;font-size:15pt;line-height:1.1}th,td{border:1px solid #9cabb4;padding:5px}th{background:#edf4f4}table{border-collapse:collapse;width:100%}h2{text-align:center}</style>
-        <h2>'.h($title).'</h2>'.h($hospital).' – ปีงบประมาณ '.$year.' ('.$period.')<br>'.h($report[3]??''));
+        <h2>'.h($title).'</h2>'.h($hospital).' – ปีงบประมาณ '.$year.' ('.$period.')<br>'.h($report[3]??'')
+        .($recipient!==''?'<p><strong>เรียน</strong> '.h($recipient).'</p>':''));
     $sum=0;
     foreach (array_chunk($rows,100) as $chunk) {
         $html='<table><thead><tr><th>ที่</th>';
