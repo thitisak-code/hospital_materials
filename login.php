@@ -3,7 +3,36 @@
  * หน้าเข้าสู่ระบบ (Login)
  * ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม
  */
-require_once __DIR__ . '/config.php';
+ini_set('display_errors', '0');
+$loginStage = 'CONFIG';
+try {
+    require_once __DIR__ . '/config.php';
+    $loginStage = 'SETTINGS';
+    $loginHospital=getSetting('hospital_name','โรงพยาบาล');
+    $loginLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
+    if (!preg_match('~^https?://~i',$loginLogo)) $loginLogo=BASE_URL.'/'.ltrim($loginLogo,'/');
+} catch (Throwable $failure) {
+    if (function_exists('error_log')) {
+        error_log('LOGIN-'.$loginStage.' '.get_class($failure).' '.basename($failure->getFile()).':'.$failure->getLine());
+    }
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit('ไม่สามารถเปิดหน้าเข้าสู่ระบบได้ กรุณาแจ้งผู้ดูแลระบบ (LOGIN-'.$loginStage.')');
+}
+
+// Decorative icons should not block access to the login form.
+try {
+    if (is_file(__DIR__.'/includes/ui_icons.php')) {
+        require_once __DIR__.'/includes/ui_icons.php';
+    }
+} catch (Throwable $iconError) {
+    if (function_exists('error_log')) error_log('LOGIN-ICONS: failed to load ui_icons.php');
+}
+if (!function_exists('uiIcon')) {
+    function uiIcon(string $key): string {
+        return $key === 'eye' ? 'ดู' : '';
+    }
+}
 
 // Return only to the local material scanner, never to a supplied redirect URL.
 $scanCode = is_string($_GET['scan_code'] ?? null) ? trim($_GET['scan_code']) : '';
@@ -106,12 +135,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <?php
-    require_once __DIR__.'/includes/ui_icons.php';
-    $loginHospital=getSetting('hospital_name','โรงพยาบาล');
-    $loginLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
-    if (!preg_match('~^https?://~i',$loginLogo)) $loginLogo=BASE_URL.'/'.ltrim($loginLogo,'/');
-    ?>
     <title>เข้าสู่ระบบ | <?= h($loginHospital) ?></title>
     <!-- Google Fonts: Sarabun & Prompt -->
     <!-- Bootstrap 5 CSS -->

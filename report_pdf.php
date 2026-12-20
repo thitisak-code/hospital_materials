@@ -3,10 +3,18 @@
  * ออกเอกสารรายงานราชการด้วย mPDF
  * ระบบจัดการวัสดุ
  */
+ini_set('display_errors', '0');
+if (PHP_VERSION_ID < 80000) {
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit('PDF-PHP: รายงานต้องใช้ PHP 8.0 ขึ้นไป');
+}
+$pdfStage = 'CONFIG';
+try {
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/vendor/autoload.php';
 
 checkAuth();
+$pdfStage = 'DATA';
 
 $type   = $_GET['type'] ?? 'inventory'; // 'inventory', 'unit', 'borrows', 'requisition'
 if ($type === 'borrows') {
@@ -610,14 +618,105 @@ elseif ($type === 'valuation') {
     </table>';
 }
 
-$mpdf = hospitalPdf($type==='borrows'?'A4-L':'A4');
-$mpdf->SetFooter(str_replace('|','｜',$doc['hospital']).' – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
 if ($partial) {
     $html=str_replace('<table class="table-data">','<div style="font-size:13pt">เฉพาะรายการที่เลือก</div><table class="table-data">',$html);
 }
+$pdfStage = 'VENDOR';
+require_once __DIR__.'/vendor/autoload.php';
+if (!class_exists(\Mpdf\Mpdf::class)) {
+    throw new RuntimeException('mPDF unavailable');
+}
+$pdfStage = 'EXT';
+foreach (['mbstring','gd'] as $extension) {
+    if (!extension_loaded($extension)) throw new RuntimeException($extension);
+}
+$pdfStage = 'FONT';
+foreach (['THSarabun.ttf','THSarabun Bold.ttf','THSarabun Italic.ttf','THSarabun BoldItalic.ttf'] as $font) {
+    if (!is_readable(__DIR__.'/assets/fonts/'.$font)) throw new RuntimeException($font);
+}
+$pdfStage = 'INIT';
+foreach (['InlinePropertyConverter', 'BorderMerger'] as $cssName) {
+    $cssClass = 'Mpdf\\Css\\'.$cssName;
+    if (class_exists($cssClass)) continue;
+    $cssFile = __DIR__.'/vendor/mpdf/mpdf/src/Css/'.$cssName.'.php';
+    if (!is_file($cssFile) || (@include_once $cssFile) === false) {
+        throw new RuntimeException('CSS-UNREADABLE '.$cssName.'.php');
+    }
+    if (!class_exists($cssClass, false)) {
+        throw new RuntimeException('CSS-INVALID '.$cssName.'.php');
+    }
+}
+$mpdf = hospitalPdf($type==='borrows'?'A4-L':'A4');
+$pdfStage = 'RENDER';
+$mpdf->SetFooter(str_replace('|','｜',$doc['hospital']).' – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
 $fullHtml = $stylesheet . $html;
 $mpdf->WriteHTML($fullHtml);
 
 $filename = "hospital_report_" . $type . "_" . date('Ymd_His') . ".pdf";
 $mpdf->Output($filename, \Mpdf\Output\Destination::INLINE);
 exit;
+} catch (Throwable $error) {
+    if ($error instanceof PDOException) $pdfStage = 'DB';
+    if (stripos($error->getMessage(), 'temporary files directory') !== false) $pdfStage = 'TEMP';
+    $reason = '';
+    if (preg_match('/^CSS-(UNREADABLE|INVALID) (InlinePropertyConverter|BorderMerger)\.php$/D', $error->getMessage())) {
+        $reason = ' '.$error->getMessage();
+    } elseif (preg_match('/undefined function ([a-zA-Z0-9_\\\\]+)\(/i', $error->getMessage(), $match)) {
+        $reason = ' FUNCTION '.$match[1];
+    } elseif (preg_match('/failed opening required|class .* not found/i', $error->getMessage())) {
+        $reason = ' MISSING-FILE';
+    }
+    $diagnostic = 'PDF-'.$pdfStage.$reason.' '.get_class($error).' '.basename($error->getFile()).':'.$error->getLine();
+    if (function_exists('error_log')) error_log($diagnostic.' code='.$error->getCode());
+    if (headers_sent()) exit;
+    if (in_array($pdfStage, ['INIT','TEMP','FONT','EXT','VENDOR','RENDER'], true) && !empty($html)) {
+        http_response_code(200);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: private, no-store');
+        $printNonce = base64_encode(random_bytes(18));
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'nonce-$printNonce'; base-uri 'none'");
+        ?>
+        <!doctype html><html lang="th"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>รายงานพัสดุ <?= date('Y-m-d') ?></title>
+        <?= $stylesheet ?>
+        <style>
+        @font-face{font-family:hmsarabun;src:url("assets/fonts/THSarabun.ttf")}
+        @font-face{font-family:hmsarabun;font-weight:bold;src:url("assets/fonts/THSarabun Bold.ttf")}
+        @page{size:A4 <?= $type==='borrows'?'landscape':'portrait' ?>;margin:15mm}
+        body{margin:0;font-family:hmsarabun,Tahoma,sans-serif}
+        .table-data{table-layout:fixed;overflow-wrap:anywhere}
+        tr,.signature-box{break-inside:avoid}
+        aside{display:none}
+        @media screen{
+          body{background:#edf4f3}
+          aside{display:block;background:#14494a;color:white;padding:16px;text-align:center;font:16px/1.6 Tahoma,sans-serif}
+          button{background:white;color:#14494a;border:0;padding:10px 18px;border-radius:8px;font:inherit;cursor:pointer}
+          main{max-width:<?= $type==='borrows'?'267':'180' ?>mm;margin:16px auto;background:white;padding:15mm}
+        }
+        </style>
+        <body><aside><button id="printReport" type="button">พิมพ์ / บันทึกเป็น PDF</button>
+        <div>เซิร์ฟเวอร์สร้าง PDF ไม่สำเร็จ ให้เลือก “บันทึกเป็น PDF” ในหน้าต่างพิมพ์</div>
+        <small><?= h(($_SESSION['role']??'')==='super_admin' ? $diagnostic : 'PDF-'.$pdfStage) ?></small></aside>
+        <main><?= $html ?><footer><?= h($doc['hospital']) ?> · พิมพ์เมื่อ <?= h($printTimeThai) ?></footer></main>
+        <script nonce="<?= $printNonce ?>">document.getElementById('printReport').onclick=async()=>{await document.fonts.ready;window.print()};</script>
+        </body></html>
+        <?php
+        exit;
+    }
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('Cache-Control: no-store');
+    $tips = [
+        'CONFIG'=>'ตรวจสอบไฟล์ตั้งค่าระบบ',
+        'DATA'=>'ตรวจสอบไฟล์ใน includes และการอ่านข้อมูลรายงาน',
+        'DB'=>'ตรวจสอบตารางและคอลัมน์ฐานข้อมูลบนโฮสต์',
+        'VENDOR'=>'ตรวจสอบว่าอัปโหลด vendor และไลบรารี mPDF ครบ',
+        'EXT'=>'เปิดส่วนขยาย PHP mbstring และ gd',
+        'FONT'=>'ตรวจสอบไฟล์ THSarabun ทั้ง 4 แบบใน assets/fonts',
+        'TEMP'=>'ตรวจสอบสิทธิ์เขียนโฟลเดอร์ชั่วคราวของ PHP',
+        'INIT'=>'ตรวจสอบการเริ่มทำงานของ mPDF และสิทธิ์เขียนแคช',
+        'RENDER'=>'ลองเลือกรายการน้อยลงและตรวจสอบบันทึกข้อผิดพลาดของ PHP',
+    ];
+    exit('PDF-'.$pdfStage.': '.$tips[$pdfStage]);
+}

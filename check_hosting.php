@@ -26,16 +26,16 @@ $pdo = null;
 
 // 1. ตรวจสอบเวอร์ชัน PHP
 $php_version = PHP_VERSION;
-$php_ok = version_compare($php_version, '7.4.0', '>=');
+$php_ok = PHP_VERSION_ID >= 80000;
 $checks[] = [
     'title' => 'เวอร์ชัน PHP (PHP Version)',
     'status' => $php_ok ? 'pass' : 'fail',
     'value' => 'PHP ' . $php_version,
-    'detail' => $php_ok ? 'รองรับการทำงานปกติ (แนะนำ PHP 8.1 - 8.2)' : 'ต้องการ PHP เวอร์ชั่น 7.4 ขึ้นไป (แนะนำ PHP 8.1+)'
+    'detail' => $php_ok ? 'ผ่านข้อกำหนดเวอร์ชัน PHP ของรายงาน' : 'ต้องการ PHP 8.0 ขึ้นไป'
 ];
 
 // 2. ตรวจสอบ PHP Extensions ที่จำเป็น
-$required_exts = ['pdo', 'pdo_mysql', 'mbstring', 'session'];
+$required_exts = ['pdo', 'pdo_mysql', 'mbstring', 'session', 'gd'];
 $missing_exts = [];
 foreach ($required_exts as $ext) {
     if (!extension_loaded($ext)) {

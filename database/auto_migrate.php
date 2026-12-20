@@ -21,7 +21,13 @@ try {
 }
 
 try {
-    $pdo->exec(file_get_contents(__DIR__ . '/material_documents.sql'));
+    $documentSchema = @file_get_contents(__DIR__ . '/material_documents.sql');
+    if ($documentSchema === false || trim($documentSchema) === '') {
+        error_log('Document migration skipped: database/material_documents.sql missing, unreadable or empty');
+    } else {
+        $pdo->exec($documentSchema);
+    }
+    unset($documentSchema);
 } catch (PDOException $e) {
     error_log('Document migration: ' . $e->getMessage());
 }
