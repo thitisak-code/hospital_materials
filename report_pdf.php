@@ -635,17 +635,6 @@ foreach (['THSarabun.ttf','THSarabun Bold.ttf','THSarabun Italic.ttf','THSarabun
     if (!is_readable(__DIR__.'/assets/fonts/'.$font)) throw new RuntimeException($font);
 }
 $pdfStage = 'INIT';
-foreach (['InlinePropertyConverter', 'BorderMerger'] as $cssName) {
-    $cssClass = 'Mpdf\\Css\\'.$cssName;
-    if (class_exists($cssClass)) continue;
-    $cssFile = __DIR__.'/vendor/mpdf/mpdf/src/Css/'.$cssName.'.php';
-    if (!is_file($cssFile) || (@include_once $cssFile) === false) {
-        throw new RuntimeException('CSS-UNREADABLE '.$cssName.'.php');
-    }
-    if (!class_exists($cssClass, false)) {
-        throw new RuntimeException('CSS-INVALID '.$cssName.'.php');
-    }
-}
 $mpdf = hospitalPdf($type==='borrows'?'A4-L':'A4');
 $pdfStage = 'RENDER';
 $mpdf->SetFooter(str_replace('|','｜',$doc['hospital']).' – หน้า {PAGENO}/{nbpg} – พิมพ์เมื่อ: ' . $printTimeThai);
@@ -659,9 +648,7 @@ exit;
     if ($error instanceof PDOException) $pdfStage = 'DB';
     if (stripos($error->getMessage(), 'temporary files directory') !== false) $pdfStage = 'TEMP';
     $reason = '';
-    if (preg_match('/^CSS-(UNREADABLE|INVALID) (InlinePropertyConverter|BorderMerger)\.php$/D', $error->getMessage())) {
-        $reason = ' '.$error->getMessage();
-    } elseif (preg_match('/undefined function ([a-zA-Z0-9_\\\\]+)\(/i', $error->getMessage(), $match)) {
+    if (preg_match('/undefined function ([a-zA-Z0-9_\\\\]+)\(/i', $error->getMessage(), $match)) {
         $reason = ' FUNCTION '.$match[1];
     } elseif (preg_match('/failed opening required|class .* not found/i', $error->getMessage())) {
         $reason = ' MISSING-FILE';

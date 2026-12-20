@@ -20,6 +20,10 @@
         $('notice').hidden = false;
         $('notice').textContent = text;
         $('notice').className = 'alert py-2 '+(error?'alert-danger':'alert-info');
+        if (!register && $('cameraFeedback')) {
+            $('cameraFeedback').textContent = text;
+            $('cameraFeedback').classList.toggle('text-danger',error);
+        }
     }
     // Only the draft materials are stored. Staff and patient fields stay in the form.
     function saveCart() {
@@ -61,6 +65,10 @@
             action.append(del);
         }
         $('count').textContent = cart.size;
+        if ($('scanBadge')) {
+            $('scanBadge').hidden = !cart.size;
+            $('scanBadge').textContent = cart.size;
+        }
         $('emptyCart').hidden = cart.size>0;
         $('cartTable').hidden = !cart.size;
         updateBadges();
@@ -111,7 +119,7 @@
         if (dialog && matchMedia('(pointer:fine)').matches && !dialog.open) $('code').focus({preventScroll:true});
     }
     function extract(raw) {
-        try { return (new URL(raw).searchParams.get('code') || raw).trim(); }
+        try { return (new URL(raw,location.origin).searchParams.get('code') || raw).trim(); }
         catch { return raw.trim(); }
     }
     function updateAmount() {
@@ -172,7 +180,8 @@
                 const params = new URLSearchParams({ajax:'get_material',unit_id:c.unit,code});
                 const response = await fetch('scan.php?'+params);
                 if (response.redirected) throw Error('กรุณาเข้าสู่ระบบอีกครั้ง');
-                const data = await response.json();
+                if (!response.ok) throw Error('อ่านรหัสแล้ว แต่ค้นหาพัสดุไม่ได้ (HTTP '+response.status+')');
+                const data = await response.json().catch(()=>{throw Error('อ่านรหัสแล้ว แต่ข้อมูลตอบกลับจากเซิร์ฟเวอร์ไม่ถูกต้อง');});
                 if (!data.success) throw Error(data.message);
                 const m = data.material;
                 const id = String(m.material_id), old = cart.get(id);
@@ -211,14 +220,52 @@
             $('code').value = '';
             scan(raw);
         };
+        let library;
+        function loadReader() {
+            if (window.Html5Qrcode) return Promise.resolve();
+            const load = src => new Promise((resolve,reject)=>{
+                const script = document.createElement('script');
+                const timer = setTimeout(()=>{script.remove();reject();},7000);
+                script.onload = script.onerror = () => {
+                    clearTimeout(timer);
+                    if (window.Html5Qrcode) resolve(); else reject();
+                };
+                script.src = src;
+                document.head.append(script);
+            });
+            return library ??= load('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js')
+                .catch(()=>load('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'))
+                .catch(()=>{library=null; throw Error('โหลดตัวอ่าน QR ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ต');});
+        }
+        let photoReader, readingPhoto=false;
+        $('choosePhoto').onclick = () => $('scanPhoto').click();
+        $('scanPhoto').onchange = async event => {
+            const file = event.target.files[0];
+            if (!file) return;
+            event.target.value='';
+            readingPhoto=true;
+            $('choosePhoto').disabled=true;
+            notice('กำลังอ่าน QR จากรูป…');
+            try {
+                await loadReader();
+                photoReader ??= new Html5Qrcode('photoReader');
+                await scan(await photoReader.scanFile(file,false));
+            } catch (err) {
+                notice(window.Html5Qrcode?'อ่านรหัสจากรูปไม่ได้ ลองใช้รูปชัด ๆ ที่เห็นขอบ QR ครบ':err.message,true);
+            } finally {
+                readingPhoto=false;
+                $('choosePhoto').disabled=false;
+            }
+        };
         $('camera').onclick = async () => {
             $('camera').disabled = true;
+            $('cameraState').textContent = 'กำลังเปิดกล้อง…';
             try {
-                if (!window.Html5Qrcode) throw Error('กล้องยังไม่พร้อม กรุณาลองใหม่หรือกรอกรหัส');
+                await loadReader();
                 scanner ??= new Html5Qrcode('reader');
-                await scanner.start({facingMode:'environment'}, {fps:10}, raw => {
+                await scanner.start({facingMode:'environment'}, {fps:12,disableFlip:false}, raw => {
                     const now = Date.now();
-                    if (saving || loading || selected || dialog.open) {
+                    if (readingPhoto || saving || loading || selected || dialog.open) {
                         if (raw===lastCode) lastSeen=now;
                         return;
                     }
@@ -228,16 +275,49 @@
                     if (!repeated) scan(raw);
                 },()=>{});
                 $('camera').hidden = true;
+                const video = $('reader').querySelector('video');
+                if (video) {
+                    const fit = () => {
+                        if (!video.videoHeight) return;
+                        const ratio=video.videoWidth/video.videoHeight;
+                        $('viewfinder').style.setProperty('--camera-ratio',String(ratio));
+                    };
+                    video.addEventListener('resize',fit);
+                    fit();
+                    const track=video.srcObject?.getVideoTracks()[0];
+                    if (track?.getCapabilities?.()?.focusMode?.includes('continuous'))
+                        track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+                }
+                $('viewfinder').classList.add('live');
+                $('cameraState').textContent = 'วางรหัสในกรอบ';
                 $('stopCamera').hidden = false;
-            } catch {notice('เปิดกล้องไม่ได้ กรุณาตรวจสิทธิ์กล้อง หรือใช้เครื่องสแกนและกรอกรหัส',true);}
+            } catch (err) {
+                $('cameraState').textContent = !window.isSecureContext ? 'กรุณาเปิดผ่าน HTTPS'
+                    : !window.Html5Qrcode ? err.message
+                    : err?.name==='NotReadableError' ? 'กล้องกำลังถูกใช้งาน'
+                    : 'ตรวจสิทธิ์กล้องแล้วลองอีกครั้ง';
+            }
             finally { $('camera').disabled = false; }
         };
         $('stopCamera').onclick = async () => {
-            if (scanner?.isScanning) await scanner.stop();
+            if ($('stopCamera').disabled) return;
+            $('stopCamera').disabled = true;
+            try {
+                if (scanner?.isScanning) await scanner.stop();
+            } catch { notice('ปิดกล้องไม่ได้ กรุณาลองอีกครั้ง',true); return; }
+            finally { $('stopCamera').disabled = false; }
+            $('viewfinder').classList.remove('live');
+            $('cameraState').textContent = 'กล้องปิดอยู่';
             lastCode='';
             $('camera').hidden = false;
             $('stopCamera').hidden = true;
         };
+        $('scanMenu').onclick = () => document.querySelector('.hm-menu').click();
+        $('jumpScan').onclick = () => {
+            $('viewfinder').scrollIntoView({block:'center'});
+            if (!$('camera').hidden) $('camera').click();
+        };
+        window.addEventListener('pagehide', () => $('stopCamera').click());
         const url = new URL(location.href);
         const initial = url.searchParams.get('code');
         if (initial) {
@@ -245,6 +325,7 @@
             history.replaceState(null,'',url);
             scan(initial);
         } else focusScanner();
+        $('camera').click();
     }
     $('confirmForm').onsubmit = async event => {
         event.preventDefault();

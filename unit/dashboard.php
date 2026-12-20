@@ -94,16 +94,13 @@ foreach ($my_requisitions as $mr) {
 }
 
 // ดึงประวัติการนำพัสดุออกจากห้องไปใช้งาน (Unit Usages)
-$usages_stmt = $pdo->prepare("
-    SELECT u.*, m.material_code, m.material_name, m.unit_unit
-    FROM unit_usages u
-    JOIN materials m ON u.material_id = m.material_id
-    WHERE u.unit_id = ?
-    ORDER BY u.usage_id DESC
-    LIMIT 30
-");
-$usages_stmt->execute([$current_unit_id]);
-$my_usages = $usages_stmt->fetchAll();
+require_once __DIR__.'/../includes/usage_service.php';
+require_once __DIR__.'/../includes/usage_history_data.php';
+usageSchema($pdo);
+$my_usages=[];
+foreach (historyPage($pdo,(int)$current_unit_id,false,[],30)['rows'] as $usageLine) {
+    $my_usages[$usageLine['doc_ref']][]=$usageLine;
+}
 
 // รายการยืม-คืนของหน่วยนี้
 require_once __DIR__.'/../includes/borrow_availability.php';
@@ -286,6 +283,24 @@ $flash = getFlash();
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
 <link rel="stylesheet" href="../assets/typography.css?v=1">
 <link rel="stylesheet" href="../assets/print-thai.css?v=2">
+<style>
+#requisitionCartModal table{width:100%;min-width:0;table-layout:fixed}
+#requisitionCartModal td,#requisitionCartModal th,#requisitionCartModal .badge,#requisitionCartModal .input-group-text{white-space:normal;overflow-wrap:anywhere;min-width:0}
+#requisitionCartModal .input-group-text{max-width:50%}
+@media(max-width:991px){
+#requisitionCartModal .table-responsive{overflow:visible}
+#requisitionCartModal table,#cartItemsTableBody{display:block;border:0;margin:0}
+#requisitionCartModal thead{display:none}
+#cartItemsTableBody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;align-items:center;gap:8px;padding:12px;border:1px solid #d6e6e5;border-radius:14px;margin-bottom:10px}
+#cartItemsTableBody tr td{display:block;padding:0;border:0;text-align:left!important;box-shadow:none}
+#cartItemsTableBody td:first-child{grid-column:1/3}
+#cartItemsTableBody td:last-child{grid-area:1/3}
+#cartItemsTableBody td:nth-child(3){grid-column:2/4}
+#cartItemsTableBody td:nth-child(2):before,#cartItemsTableBody td:nth-child(3):before{display:block;font-size:13px;font-weight:500;color:#496377;margin-bottom:4px;content:"คลังกลางมี"}
+#cartItemsTableBody td:nth-child(3):before{content:"จำนวนที่ขอเบิก"}
+#cartItemsTableBody input,#cartItemsTableBody button{min-height:42px}
+}
+</style>
 </head>
 <body>
 
@@ -653,7 +668,7 @@ $flash = getFlash();
             <div class="tab-pane fade" id="usages_tab">
                 <a class="btn btn-success mb-3" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติทั้งหมด / คืนพัสดุ / ยกเลิก</a>
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="fw-bold mb-0 text-dark">ประวัติการเบิกใช้พัสดุ 30 รายการล่าสุด</h5>
+                    <h5 class="fw-bold mb-0 text-dark">ประวัติการเบิกใช้พัสดุ 30 ใบล่าสุด</h5>
                 </div>
 
                 <?php if (empty($my_usages)): ?>
@@ -662,32 +677,24 @@ $flash = getFlash();
                         <p>ยังไม่มีบันทึกการนำพัสดุออกไปใช้งาน</p>
                     </div>
                 <?php else: ?>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th style="width: 130px;">รหัสพัสดุ</th>
-                                    <th>รายการพัสดุที่ใช้</th>
-                                    <th class="text-center" style="width: 120px;">จำนวนที่ใช้</th>
-                                    <th>ผู้เบิกใช้งาน</th>
-                                    <th>ผู้ป่วย / เตียง / วัตถุประสงค์</th>
-                                    <th style="width: 160px;">เวลาที่เบิกใช้</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($my_usages as $u): ?>
-                                    <tr>
-                                        <td><span class="badge bg-light text-dark border font-monospace"><?= h($u['material_code']) ?></span></td>
-                                        <td><span class="fw-semibold text-dark"><?= h($u['material_name']) ?></span></td>
-                                        <td class="text-center fw-bold text-danger"><?= number_format($u['quantity']) ?> <?= h($u['unit_unit']) ?></td>
-                                        <td><span class="small text-muted"><?= h($u['used_by']) ?></span></td>
-                                        <td><span class="small text-secondary"><?= h($u['patient_or_purpose'] ?? '-') ?></span></td>
-                                        <td><small class="text-muted"><?= thaiDate($u['used_at']) ?></small></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
+                    <?php foreach ($my_usages as $ref=>$lines): $first=$lines[0]; ?>
+                    <div class="border rounded-3 p-3 mb-2 bg-white" style="overflow-wrap:anywhere">
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            <strong class="text-success"><?= h($ref) ?></strong>
+                            <?php if ($first['tags']): ?><span class="text-secondary"><?= h($first['tags']) ?></span><?php endif ?>
+                            <a class="btn btn-sm btn-success ms-auto" target="_blank" rel="noopener" href="usage_pdf.php?unit_id=<?= (int)$current_unit_id ?>&amp;id=<?= (int)$first['usage_id'] ?>">PDF ทั้งใบ</a>
+                        </div>
+                        <small><?= h(thaiDate($first['used_at'])) ?> · <?= h($first['used_by']) ?> · <?= h($first['patient_or_purpose']??'') ?></small>
+                        <details class="mt-2"><summary>พัสดุ <?= count($lines) ?> รายการ · <?= h($first['material_name']) ?><?= count($lines)>1?' และอื่น ๆ':'' ?></summary>
+                        <?php foreach ($lines as $u): ?>
+                            <div class="d-flex justify-content-between gap-2 border-top py-2">
+                                <span><?= h($u['material_code'].' · '.$u['material_name']) ?></span>
+                                <strong><?= (int)$u['quantity'] ?> <?= h($u['unit_unit']) ?><?= $u['returned_quantity']?' (คืน/ยกเลิก '.(int)$u['returned_quantity'].')':'' ?></strong>
+                            </div>
+                        <?php endforeach ?>
+                        </details>
                     </div>
+                    <?php endforeach ?>
                 <?php endif; ?>
             </div>
 
@@ -1077,13 +1084,13 @@ $flash = getFlash();
                 <td class="text-center fw-bold text-success">${item.centralStock} ${stockText(item.unit)}</td>
                 <td>
                     <div class="input-group input-group-sm">
-                        <input type="number" name="items[${item.id}]" class="form-control text-center fw-bold fs-6" 
+                        <input type="number" aria-label="จำนวนที่ขอเบิก" name="items[${item.id}]" class="form-control text-center fw-bold fs-6" 
                                value="${item.qty}" min="1" onchange="requisitionCart[${item.id}].qty = parseInt(this.value) || 1" required>
                         <span class="input-group-text">${stockText(item.unit)}</span>
                     </div>
                 </td>
                 <td class="text-center">
-                    <button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="removeFromCart(${item.id})">
+                    <button type="button" class="btn btn-sm btn-outline-danger border-0" aria-label="ลบรายการ" onclick="removeFromCart(${item.id})">
                         <i class="fa-solid fa-trash"></i>
                     </button>
                 </td>

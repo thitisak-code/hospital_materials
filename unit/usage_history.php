@@ -99,7 +99,7 @@ header('Cache-Control: private, no-store');
     <?php elseif ($tab==='stock'): ?><th>ล็อต / หมดอายุ</th><th class="num">ขั้นต่ำ</th><th class="num">คงเหลือ</th>
     <?php else: ?><th>ผู้บันทึก</th><th class="num">รับเข้า</th><?php endif ?>
     </tr></thead><tbody>
-    <?php foreach ($rows as $r):
+    <?php $previous=null; foreach ($rows as $r):
         $uid=(int)$r['unit_id'];
         if ($tab==='usage') {
             $id=(int)$r['usage_id'];
@@ -109,6 +109,14 @@ header('Cache-Control: private, no-store');
             $ref=$r['usage_no']??'#'.$id;
         }
     ?>
+    <?php if ($tab==='usage' && $previous!==$ref): $previous=$ref; ?>
+    <tr style="background:#e2f4f0"><td colspan="<?= $isAdmin && !$current_unit_id?8:7 ?>" style="grid-column:1/-1">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+        <strong><?= h($ref) ?></strong> <?= h($r['tags']??'') ?>
+        <a class="btn btn-sm btn-success ms-auto" target="_blank" rel="noopener" href="usage_pdf.php?unit_id=<?= $uid ?>&amp;id=<?= $id ?>">PDF ทั้งใบ</a>
+        </div>
+    </td></tr>
+    <?php endif ?>
     <tr>
         <?php if ($tab!=='stock'): ?><td class="reference"><?= h(thaiDate($r['used_at']??$r['created_at'])) ?><small><?= h($tab==='usage'?$ref:$r['reference_id']) ?></small></td><?php endif ?>
         <?php if ($isAdmin && !$current_unit_id): ?><td class="department"><a href="<?= $url(['unit_id'=>$uid,'tab'=>$tab]) ?>"><?= h($r['unit_name']) ?></a></td><?php endif ?>
@@ -151,7 +159,7 @@ header('Cache-Control: private, no-store');
     <?php endforeach ?>
     </tbody></table></div>
     <?php if (!$rows): ?><p class="no-data">ไม่พบรายการ<?= $q||$from||$to||$status?'ตามเงื่อนไขที่เลือก':'' ?></p><?php endif ?>
-    <footer><span><?= $total?($offset+1).'–'.($offset+count($rows)).' จาก ':'' ?><?= number_format($total) ?> รายการ</span>
+    <footer><span><?= $total?($offset+1).'–'.($offset+$documents).' จาก ':'' ?><?= number_format($total) ?> <?= $tab==='usage'?'ใบ':'รายการ' ?></span>
     <?php $params=$base+compact('q','status','from','to','tab'); ?>
     <div><?php if ($page>1): ?><a href="<?= $url($params+['page'=>$page-1]) ?>">ก่อนหน้า</a><?php endif ?>
     หน้า <?= $page ?> / <?= $pages ?>

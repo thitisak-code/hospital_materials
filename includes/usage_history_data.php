@@ -1,6 +1,6 @@
 <?php
 // Unit users are always scoped by usageUnit. Only the central warehouse may omit unit_id.
-function historyPage(PDO $db,int $unit,bool $admin,array $input): array {
+function historyPage(PDO $db,int $unit,bool $admin,array $input,int $size=15): array {
     if (!$admin && $unit<=1) throw new RuntimeException('ไม่พบหน่วยงาน');
     $tab=in_array($input['tab']??'', ['stock','receipts'],true)?$input['tab']:'usage';
     $q=mb_substr(trim((string)($input['q']??'')),0,120);
@@ -17,7 +17,7 @@ function historyPage(PDO $db,int $unit,bool $admin,array $input): array {
     $select='u.*,un.unit_name,un.unit_code,m.material_code';
     $join=' JOIN units un ON un.unit_id=u.unit_id JOIN materials m ON m.material_id=u.material_id ';
     if ($tab==='usage') {
-        $source='unit_usages u'.$join.' LEFT JOIN unit_usage_batches b ON b.batch_id=u.batch_id LEFT JOIN users usr ON usr.user_id=u.user_id';
+        $source='unit_usages u'.$join.' LEFT JOIN unit_usage_batches b ON b.batch_id=u.batch_id AND b.unit_id=u.unit_id LEFT JOIN users usr ON usr.user_id=u.user_id';
         $select.=',COALESCE(u.material_label,m.material_name) AS material_name,COALESCE(u.unit_label,m.unit_unit) AS unit_unit,b.usage_no,b.tags,usr.full_name AS recorder';
         array_push($fields,'u.material_label','b.usage_no','b.tags','u.used_by','u.lot_no','usr.full_name','u.used_at');
         $time='u.used_at';
@@ -48,14 +48,26 @@ function historyPage(PDO $db,int $unit,bool $admin,array $input): array {
         foreach ($fields as $_) $args[]='%'.$q.'%';
     }
     $sql=' FROM '.$source.' WHERE '.implode(' AND ',$where);
-    $stmt=$db->prepare('SELECT COUNT(*)'.$sql);
+    $group="COALESCE(b.usage_no,CONCAT('#',u.usage_id))";
+    $count=$tab==='usage'?"COUNT(DISTINCT $group)":'COUNT(*)';
+    $stmt=$db->prepare("SELECT $count".$sql);
     $stmt->execute($args);
     $total=(int)$stmt->fetchColumn();
-    $size=15;
+    $size=max(1,min(30,$size));
     $pages=max(1,(int)ceil($total/$size));
     $page=min($pages,max(1,(int)($input['page']??1)));
     $offset=($page-1)*$size;
-    $stmt=$db->prepare("SELECT $select $sql ORDER BY $sort LIMIT $size OFFSET $offset");
+    if ($tab==='usage') {
+        // Page by document, keeping all matching lines together.
+        $stmt=$db->prepare("SELECT $group AS doc_ref $sql GROUP BY $group ORDER BY MAX(u.used_at) DESC,MAX(u.usage_id) DESC LIMIT $size OFFSET $offset");
+        $stmt->execute($args);
+        $refs=$stmt->fetchAll(PDO::FETCH_COLUMN);
+        $marks=implode(',',array_fill(0,count($refs),'?')) ?: 'NULL';
+        $stmt=$db->prepare("SELECT $select, $group AS doc_ref $sql AND $group IN ($marks) ORDER BY FIELD($group,$marks),u.usage_id");
+        $args=array_merge($args,$refs,$refs);
+    } else {
+        $stmt=$db->prepare("SELECT $select $sql ORDER BY $sort LIMIT $size OFFSET $offset");
+    }
     $stmt->execute($args);
     $rows=$stmt->fetchAll();
     $events=[];
@@ -65,5 +77,6 @@ function historyPage(PDO $db,int $unit,bool $admin,array $input): array {
         $stmt->execute(array_column($rows,'usage_id'));
         foreach ($stmt as $e) $events[$e['usage_id']][]=$e;
     }
-    return compact('tab','q','status','from','to','page','pages','offset','total','rows','events');
+    $documents=$tab==='usage'?count($refs):count($rows);
+    return compact('documents','tab','q','status','from','to','page','pages','offset','total','rows','events');
 }

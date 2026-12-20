@@ -12,4 +12,4 @@
 <button id="confirm" class="btn btn-success w-100" disabled>ยืนยันการเบิกใช้</button></form>
 
 <script>window.scanConfig=<?= json_encode(['today'=>date('Y-m-d'),'unit'=>$current_unit_id,'csrf'=>formToken(),'user'=>(int)$_SESSION['user_id'],'scope'=>substr(hash('sha256',formToken()),0,16),'key'=>bin2hex(random_bytes(24))],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script>
-<script defer src="<?= BASE_URL ?>/assets/scan-cart.js?v=3"></script>
+<script defer src="<?= BASE_URL ?>/assets/scan-cart.js?v=5"></script>
