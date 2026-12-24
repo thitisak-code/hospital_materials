@@ -64,8 +64,11 @@ if (warehouseManager() && !$navIsUnit) {
     $navRole=h(hubQuery($pdo,'SELECT name FROM hm_warehouses WHERE warehouse_id=?',[hubScope()])->fetchColumn());
     if(!empty($_SESSION['visiting_hub']))$navGroups=['Super Admin'=>[['home',BASE_URL.'/admin/super.php','กลับภาพรวมทุกคลัง']]]+$navGroups;
 }
-if($navAdmin && in_array($navPage,['super.php','warehouses.php','users.php'],true)){
+if($navAdmin && in_array($navPage,['super.php','warehouses.php','users.php','backup.php'],true)){
     $navGroups=['Super Admin'=>$navGroups['Super Admin']];
+}
+if(!$navIsUnit && ($navAdmin || warehouseManager())){
+    $navGroups[$navAdmin?'Super Admin':'จัดการระบบ'][]=['transfer',BASE_URL.'/admin/backup.php','สำรองและกู้คืนข้อมูล'];
 }
 if(warehouseManager() && $navIsUnit)$navGroups['งานคลัง']=[['home',hubHome(),'กลับหน้าคลัง']];
 if ($navAdmin && $navIsUnit) {

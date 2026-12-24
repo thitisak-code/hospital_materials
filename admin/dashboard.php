@@ -1277,6 +1277,7 @@ $flash = getFlash();
                     <small class="text-muted">ตรวจจ่ายใบเบิกผ่านกล้องโทรศัพท์</small>
                 </div>
             </a>
+            <a href="backup.php" class="list-group-item list-group-item-action py-3"><?= uiIcon("transfer") ?> สำรองและกู้คืนข้อมูลคลัง</a>
             <a href="users.php" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center">
                 <i class="fa-solid fa-users-gear me-3 text-info fa-lg" style="width: 24px;"></i>
                 <div>

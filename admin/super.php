@@ -13,7 +13,7 @@ require __DIR__.'/../includes/hub_header.php';
 <link rel="stylesheet" href="../assets/super.css">
 <div class="overview">
 <div><span>SUPER ADMIN</span><h2>ศูนย์จัดการคลัง</h2><p>จัดการคลัง หน่วยงาน และสิทธิ์ผู้ใช้ของโรงพยาบาล</p></div>
-<div class="actions"><a href="warehouses.php?new=1#edit"><?= uiIcon('plus') ?> เพิ่มคลัง</a><a href="users.php#new-super"><?= uiIcon('users') ?> เพิ่ม Super Admin</a></div>
+<div class="actions"><a href="backup.php"><?= uiIcon("transfer") ?> สำรองข้อมูล</a><a href="warehouses.php?new=1#edit"><?= uiIcon('plus') ?> เพิ่มคลัง</a><a href="users.php#new-super"><?= uiIcon('users') ?> เพิ่ม Super Admin</a></div>
 </div>
 <div class="summary-grid">
 <?php foreach([['box','คลังที่เปิดใช้งาน',array_sum(array_column($rows,'active')),'warehouses.php'],['hospital','หน่วยงาน',array_sum(array_column($rows,'departments')),'units.php'],['file','ใบเบิกรออนุมัติ',array_sum(array_column($rows,'pending')),'warehouses.php'],['users','Super Admin ที่ใช้งาน',$admins,'users.php']] as [$icon,$label,$value,$link]): ?>
