@@ -26,6 +26,10 @@ if (!in_array($action, ['approve_requisition', 'reject_requisition'], true)) {
     }
 }
 $redirect_to = $_POST['redirect_to'] ?? '';
+if (in_array($action,['approve_requisition','reject_requisition'],true)) {
+    try { verifyFormToken(); }
+    catch (RuntimeException $e) { http_response_code(403); exit(h($e->getMessage())); }
+}
 
 if (in_array($action, ['request_borrow','approve_borrow','reject_borrow','return_item'], true)) {
     require_once __DIR__.'/../includes/borrow_availability.php';
@@ -93,6 +97,10 @@ if ($action === 'create_requisition') {
     try {
         $pdo->beginTransaction();
 
+        verifyFormToken();
+        $hub=hubForUnit($pdo,$unit_id,true);
+        if (!$hub['active'] || (int)($_POST['warehouse_id']??1)!==(int)$hub['warehouse_id'])
+            throw new DomainException('คลังจ่ายเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่ก่อนขอเบิก');
         $prefix = "REQ-" . date('Ym') . "-";
         $last_no_stmt = $pdo->query("SELECT requisition_no FROM requisitions WHERE requisition_no LIKE '{$prefix}%' ORDER BY requisition_id DESC LIMIT 1");
         $last_no = $last_no_stmt->fetchColumn();
@@ -111,6 +119,7 @@ if ($action === 'create_requisition') {
         ");
         $req_stmt->execute([$requisition_no, $unit_id, $user_id, $note]);
         $requisition_id = $pdo->lastInsertId();
+        hubQuery($pdo,'INSERT INTO hm_request_source(requisition_id,warehouse_id) VALUES(?,?)',[$requisition_id,$hub['warehouse_id']]);
 
         $item_stmt = $pdo->prepare("
             INSERT INTO requisition_items (requisition_id, material_id, quantity_requested, quantity_approved)
@@ -126,21 +135,22 @@ if ($action === 'create_requisition') {
             }
         }
 
+        if (!$total_item_count) throw new DomainException('กรุณาเลือกพัสดุอย่างน้อยหนึ่งรายการ');
         $pdo->commit();
         setFlash('success', "สร้างใบขอเบิกพัสดุเลขที่ [{$requisition_no}] จำนวน {$total_item_count} รายการ เรียบร้อยแล้ว รอนำส่งหรือสแกน QR เพื่อจ่ายของ");
-    } catch (\PDOException $e) {
-        $pdo->rollBack();
-        setFlash('danger', "เกิดข้อผิดพลาดในการสร้างใบขอเบิก: " . $e->getMessage());
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        setFlash('danger', $e instanceof DomainException?$e->getMessage():'สร้างใบเบิกไม่สำเร็จ กรุณาโหลดหน้าใหม่');
     }
 
-    handleRedirect("dashboard.php?unit_id=" . $unit_id . "#requisitions_tab", $redirect_to);
+    handleRedirect("requisitions.php?unit_id=" . $unit_id, $redirect_to);
 }
 
 // -------------------------------------------------------------
 // 2. อนุมัติจ่ายพัสดุตามใบขอเบิก (Approve & Dispense Requisition)
 // -------------------------------------------------------------
 if ($action === 'approve_requisition') {
-    if ($_SESSION['role'] !== 'super_admin') {
+    if (!hubScope() && $_SESSION['role'] !== 'super_admin') {
         setFlash('danger', 'คุณไม่มีสิทธิ์ในการอนุมัติจ่ายพัสดุคลังกลาง');
         header("Location: " . BASE_URL . "/login.php");
         exit;
@@ -174,6 +184,9 @@ if ($action === 'approve_requisition') {
         }
 
         $req_unit_id = (int)$req['unit_id'];
+        $sourceId=(int)(hubQuery($pdo,'SELECT warehouse_id FROM hm_request_source WHERE requisition_id=?',[$requisition_id])->fetchColumn()?:1);
+        hubCheckScope($sourceId);
+        $sourceHub=hubLock($pdo,$sourceId);
         if ($req_unit_id <= 1) {
             $pdo->rollBack();
             setFlash('danger', 'ใบขอเบิกไม่มีหน่วยงานผู้รับที่ถูกต้อง');
@@ -184,17 +197,22 @@ if ($action === 'approve_requisition') {
         $items_stmt->execute([$requisition_id]);
         $db_items = $items_stmt->fetchAll();
 
+        $issuedTotal=0;
         foreach ($db_items as $d_item) {
             $item_id = $d_item['item_id'];
             $mat_id  = $d_item['material_id'];
             $qty_app = filter_var($items[$item_id] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-            if ($qty_app === false) {
+            if ($qty_app === false || $qty_app>(int)$d_item['quantity_requested']) {
                 $pdo->rollBack();
-                setFlash('danger', 'กรุณาระบุจำนวนจ่ายเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไปให้ครบทุกรายการ');
+                setFlash('danger', 'กรุณาระบุจำนวนจ่ายเป็นจำนวนเต็มตั้งแต่ 0 ถึงจำนวนที่ขอ');
                 handleRedirect(BASE_URL . "/admin/dashboard.php", $redirect_to);
             }
 
             if ($qty_app > 0) {
+                $issuedTotal+=$qty_app;
+                if ($sourceId!==1) {
+                    hubMove($pdo,$sourceId,(int)$mat_id,-$qty_app,$req['requisition_no'],'จ่ายให้ '.$req['unit_name']);
+                } else {
                 // 1. ตรวจสอบสต็อกคลังกลาง
                 $central_stock_stmt = $pdo->prepare("SELECT quantity FROM unit_stocks WHERE unit_id = 1 AND material_id = ? FOR UPDATE");
                 $central_stock_stmt->execute([$mat_id]);
@@ -209,6 +227,7 @@ if ($action === 'approve_requisition') {
                 // 2. หักยอดออกจากคลังกลาง (unit_id = 1)
                 $deduct_stmt = $pdo->prepare("UPDATE unit_stocks SET quantity = quantity - ? WHERE unit_id = 1 AND material_id = ?");
                 $deduct_stmt->execute([$qty_app, $mat_id]);
+                }
 
                 // 3. เพิ่มยอดเข้าห้องพัสดุประจำหน่วยงาน
                 $add_stmt = $pdo->prepare("
@@ -219,39 +238,41 @@ if ($action === 'approve_requisition') {
                 $add_stmt->execute([$req_unit_id, $mat_id, $qty_app]);
 
                 // 5. บันทึกประวัติการเคลื่อนไหว เข้า-ออก
-                logStockMovement($pdo, $mat_id, 1, 'out', $qty_app, 'requisition', $req['requisition_no'], "จ่ายให้ {$req['unit_name']}", $user_id);
-                logStockMovement($pdo, $mat_id, $req_unit_id, 'in', $qty_app, 'requisition', $req['requisition_no'], "รับเข้าห้องพัสดุจากคลังกลาง", $user_id);
+                if ($sourceId===1) logStockMovement($pdo, $mat_id, 1, 'out', $qty_app, 'requisition', $req['requisition_no'], "จ่ายให้ {$req['unit_name']}", $user_id);
+                logStockMovement($pdo, $mat_id, $req_unit_id, 'in', $qty_app, 'requisition', $req['requisition_no'], "รับจาก {$sourceHub['name']}", $user_id);
             }
             // Pending rows may already contain the requested quantity, even when nothing was issued.
             $up_item = $pdo->prepare("UPDATE requisition_items SET quantity_approved = ? WHERE item_id = ?");
             $up_item->execute([$qty_app, $item_id]);
         }
 
-        // 6. ปรับสถานะใบเบิกเป็น completed
+        if (!$issuedTotal) throw new DomainException('ต้องจ่ายอย่างน้อยหนึ่งรายการ หรือเลือกไม่อนุมัติ');
+        hubAudit($pdo,'อนุมัติใบเบิก',$req['requisition_no'].' · '.$sourceHub['name'].' → '.$req['unit_name']);
         $up_req = $pdo->prepare("UPDATE requisitions SET status = 'completed', approve_date = NOW(), approved_by = ? WHERE requisition_id = ?");
         $up_req->execute([$user_id, $requisition_id]);
 
         $pdo->commit();
         setFlash('success', "อนุมัติจ่ายพัสดุตามใบขอเบิก [{$req['requisition_no']}] และโอนเข้าคลังห้องประจำหน่วยงานเรียบร้อยแล้ว");
-    } catch (\PDOException $e) {
-        $pdo->rollBack();
-        setFlash('danger', "เกิดข้อผิดพลาดในการอนุมัติ: " . $e->getMessage());
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        setFlash('danger', $e instanceof DomainException?$e->getMessage():'อนุมัติไม่สำเร็จ กรุณาตรวจสอบยอดแล้วลองใหม่');
     }
 
-    handleRedirect(BASE_URL . "/admin/dashboard.php#requisitions_section", $redirect_to);
+    handleRedirect(BASE_URL . "/admin/requisitions.php", $redirect_to);
 }
 
 // -------------------------------------------------------------
 // 3. ปฏิเสธใบขอเบิก (Reject Requisition)
 // -------------------------------------------------------------
 if ($action === 'reject_requisition') {
-    if ($_SESSION['role'] !== 'super_admin') {
+    if (!hubScope() && $_SESSION['role'] !== 'super_admin') {
         setFlash('danger', 'คุณไม่มีสิทธิ์ในการปฏิเสธคำขอ');
         header("Location: " . BASE_URL . "/login.php");
         exit;
     }
 
     $requisition_id   = (int)($_POST['requisition_id'] ?? 0);
+    hubCheckScope((int)(hubQuery($pdo,'SELECT warehouse_id FROM hm_request_source WHERE requisition_id=?',[$requisition_id])->fetchColumn()?:1));
     $rejection_reason = trim($_POST['rejection_reason'] ?? 'ไม่ระบุเหตุผล');
 
     if ($requisition_id > 0) {
@@ -264,7 +285,7 @@ if ($action === 'reject_requisition') {
         setFlash('info', 'ปฏิเสธใบขอเบิกพัสดุเรียบร้อยแล้ว');
     }
 
-    handleRedirect(BASE_URL . "/admin/dashboard.php#requisitions_section", $redirect_to);
+    handleRedirect(BASE_URL . "/admin/requisitions.php", $redirect_to);
 }
 
 // -------------------------------------------------------------
@@ -296,6 +317,7 @@ if ($action === 'request_borrow') {
         handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);
     }
 
+    if($lender_unit_id<=1 || hubForUnit($pdo,$lender_unit_id)['warehouse_id']!=hubForUnit($pdo,$current_unit_id)['warehouse_id']){http_response_code(403);exit;}
     if ($lender_unit_id === $current_unit_id) {
         setFlash('warning', 'ไม่สามารถขอยืมพัสดุจากหน่วยงานของตนเองได้');
         handleRedirect("dashboard.php?unit_id=" . $current_unit_id, $redirect_to);

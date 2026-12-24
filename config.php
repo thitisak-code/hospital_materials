@@ -45,14 +45,18 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES   => false,
     ];
-    $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+    require_once __DIR__.'/includes/warehouse_db.php';
+    $pdo = new WarehouseDb($dsn, DB_USER, DB_PASS, $options);
+    $pdo->useRecoveredLedger();
     
     // Auto-migration: ตรวจสอบและอัปเดตโครงสร้างฐานข้อมูลอัตโนมัติ (ช่วยให้ใช้งานได้ทันทีทั้ง Local และ Web Hosting)
     if (file_exists(__DIR__ . '/database/auto_migrate.php')) {
         require_once __DIR__ . '/database/auto_migrate.php';
     }
 } catch (\PDOException $e) {
-    die("Database Connection Error: " . htmlspecialchars($e->getMessage()));
+    error_log('Database startup failed: '.($e->errorInfo[1]??$e->getCode()));
+    http_response_code(500);
+    exit('ไม่สามารถเปิดฐานข้อมูลได้ กรุณาตรวจสอบการเชื่อมต่อและสิทธิ์สร้างตาราง');
 }
 
 // 5. ระบบตรวจสอบ Cookie (Remember Me) อัตโนมัติ
@@ -61,16 +65,19 @@ if (!isset($_SESSION['user_id']) && !empty($_COOKIE['remember_token'])) {
     
     // ค้นหาผู้ใช้จาก remember_token ในฐานข้อมูล
     $stmt = $pdo->prepare("
-        SELECT u.*, un.unit_name, un.unit_code 
+        SELECT u.*, un.unit_name, un.unit_code,COALESCE(st.revision,0) AS revision
         FROM users u 
+        LEFT JOIN hm_account_state st ON st.user_id=u.user_id
         LEFT JOIN units un ON u.unit_id = un.unit_id 
-        WHERE u.remember_token = ? 
+        WHERE u.remember_token = ? AND COALESCE(st.active,1)=1
         LIMIT 1
     ");
     $stmt->execute([$token]);
     $user = $stmt->fetch();
 
     if ($user) {
+        session_regenerate_id(true);
+        $_SESSION['revision']=(int)$user['revision'];
         // ต่ออายุ Session จากข้อมูล Cookie อัตโนมัติ
         $_SESSION['user_id']   = (int)$user['user_id'];
         $_SESSION['username']  = $user['username'];
@@ -89,6 +96,49 @@ if (!isset($_SESSION['user_id']) && !empty($_COOKIE['remember_token'])) {
  * 6. ฟังก์ชันสำหรับตรวจสอบสิทธิ์การเข้าถึงหน้าเว็บแยกตามบทบาท
  * @param string|null $required_role 'super_admin' หรือ 'unit_admin'
  */
+if (isset($_SESSION['user_id'])) {
+    $account=hubQuery($pdo,'SELECT u.username,u.full_name,u.role,u.unit_id,un.unit_name,un.unit_code,
+        COALESCE(st.revision,0) AS revision,COALESCE(st.active,1) AS active FROM users u
+        LEFT JOIN units un ON un.unit_id=u.unit_id LEFT JOIN hm_account_state st ON st.user_id=u.user_id
+        WHERE u.user_id=?',[$_SESSION['user_id']])->fetch();
+    if (!$account || !$account['active'] || (int)$account['revision']!==(int)($_SESSION['revision']??0)) {
+        $_SESSION=[];
+        session_regenerate_id(true);
+        setcookie('remember_token','',time()-3600,'/');
+    } else {
+        foreach (['username','full_name','role','unit_id','unit_name','unit_code'] as $key) $_SESSION[$key]=$account[$key];
+        hubSession($pdo,$account);
+        $page=basename($_SERVER['SCRIPT_FILENAME']??'');
+        $isOwner=$_SESSION['role']==='super_admin';
+        unset($_SESSION['visiting_hub']);
+        if(!$isOwner || in_array($page,['super.php','warehouses.php','login.php','logout.php','index.php'],true)) unset($_SESSION['selected_hub']);
+        if($isOwner && $page==='dashboard.php' && basename(dirname($_SERVER['SCRIPT_FILENAME']))==='admin'){
+            $_SESSION['selected_hub']=(int)($_GET['hub']??$_SESSION['selected_hub']??1);
+        }
+        if($isOwner && basename(dirname($_SERVER['SCRIPT_FILENAME']))==='unit' && $page==='dashboard.php' && !empty($_GET['unit_id'])){
+            $_SESSION['selected_hub']=(int)hubForUnit($pdo,(int)$_GET['unit_id'])['warehouse_id'];
+        }
+        if($isOwner && !empty($_SESSION['selected_hub'])){
+            $_SESSION['visiting_hub']=true;
+            $_SESSION['role']='warehouse_admin';
+            $_SESSION['managed_hub']=(int)$_SESSION['selected_hub'];
+        }
+        $workId=hubScope();
+        if($_SESSION['role']==='unit_admin')$workId=(int)hubForUnit($pdo,(int)$_SESSION['unit_id'])['warehouse_id'];
+        if($isOwner && !$workId && in_array($page,['report_pdf.php','requisitions.php'],true))$workId=(int)($_GET['hub']??0);
+        if($workId){
+            if(!hubQuery($pdo,'SELECT 1 FROM hm_warehouses WHERE warehouse_id=? AND active=1',[$workId])->fetchColumn()){
+                unset($_SESSION['selected_hub']);
+                if($page!=='logout.php'){http_response_code(403);exit('คลังปิดใช้งาน');}
+            }
+            $pdo->selectWarehouse($workId,!in_array($page,['users.php','units.php','login.php','logout.php'],true));
+            if(hubScope() && in_array($page,['stock_in_out.php','subunits_stock.php','refill.php'],true)){
+                foreach(['unit_id','target_unit_id','to_unit_id'] as $field)if(!empty($_POST[$field]))requireLocalUnit($pdo,(int)$_POST[$field]);
+                foreach((array)($_POST['items']??[]) as $line)if(isset($line['unit_id']))requireLocalUnit($pdo,(int)$line['unit_id']);
+            }
+        }
+    }
+}
 function checkAuth($required_role = null) {
     if (!isset($_SESSION['user_id'])) {
         header("Location: " . BASE_URL . "/login.php?error=unauthorized");
@@ -97,11 +147,7 @@ function checkAuth($required_role = null) {
 
     if ($required_role !== null && $_SESSION['role'] !== $required_role) {
         // หากสิทธิ์ไม่ตรง ให้ redirect ไปยัง Dashboard ของบทบาทที่ตนเองมีสิทธิ์
-        if ($_SESSION['role'] === 'super_admin') {
-            header("Location: " . BASE_URL . "/admin/dashboard.php?error=forbidden");
-        } else {
-            header("Location: " . BASE_URL . "/unit/dashboard.php?error=forbidden");
-        }
+        header('Location: '.hubHome());
         exit;
     }
 }

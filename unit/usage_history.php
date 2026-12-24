@@ -5,7 +5,7 @@ require_once __DIR__.'/../includes/usage_service.php';
 require_once __DIR__.'/../includes/request_security.php';
 require_once __DIR__.'/../includes/usage_history_data.php';
 usageSchema($pdo);
-$isAdmin=$_SESSION['role']==='super_admin';
+$isAdmin=$_SESSION['role']==='super_admin' || warehouseManager();
 try {
     $current_unit_id=$isAdmin && !isset($_GET['unit_id']) ? 0 : usageUnit($_SESSION,$_GET['unit_id']??null);
 } catch(RuntimeException $e) { http_response_code(403); exit(h($e->getMessage())); }

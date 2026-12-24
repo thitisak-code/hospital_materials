@@ -9,6 +9,35 @@ if (!isset($pdo)) {
     return;
 }
 
+require_once __DIR__.'/../includes/warehouses.php';
+try {
+    $pdo->query('SELECT id FROM hm_admin_audit LIMIT 0');
+} catch (PDOException $missing) {
+    if (($missing->errorInfo[1]??0)!==1146) throw $missing;
+    $sql=file_get_contents(__DIR__.'/warehouses.sql');
+    if ($sql===false) throw new RuntimeException('Missing warehouses.sql');
+    foreach (explode(';',$sql) as $ddl) if (trim($ddl)!=='') $pdo->exec($ddl);
+}
+
+try {
+    $pdo->query('SELECT slot FROM hm_root_account LIMIT 0');
+} catch (PDOException $missing) {
+    if (($missing->errorInfo[1]??0)!==1146) throw $missing;
+    $sql=file_get_contents(__DIR__.'/warehouse_access.sql');
+    if ($sql===false) throw new RuntimeException('Missing warehouse_access.sql');
+    foreach (explode(';',$sql) as $ddl) if (trim($ddl)!=='') $pdo->exec($ddl);
+}
+try {
+    $pdo->query('SELECT warehouse_id FROM hm_item_settings LIMIT 0');
+} catch(PDOException $missing) {
+    if (($missing->errorInfo[1]??0)!==1146) throw $missing;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS hm_item_settings(
+        warehouse_id INT NOT NULL, material_id INT NOT NULL, shelf VARCHAR(80) NOT NULL DEFAULT '', minimum INT NOT NULL,
+        PRIMARY KEY(warehouse_id,material_id),
+        FOREIGN KEY(warehouse_id) REFERENCES hm_warehouses(warehouse_id) ON DELETE CASCADE,
+        FOREIGN KEY(material_id) REFERENCES materials(material_id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS material_photos (
         material_id INT PRIMARY KEY,
@@ -92,10 +121,11 @@ try {
         $pdo->exec("ALTER TABLE `stock_movements` ADD COLUMN `supplier` VARCHAR(150) NULL AFTER `total_price`");
     }
     // ปรับ reference_type ให้เป็น VARCHAR(50) เพื่อความยืดหยุ่นรองรับ refill, receive_purchase, patient_dispense
-    $pdo->exec("ALTER TABLE `stock_movements` MODIFY COLUMN `reference_type` VARCHAR(50) NOT NULL");
+    if(strtolower((string)$pdo->query("SHOW COLUMNS FROM `stock_movements` LIKE 'reference_type'")->fetchColumn(1))!=='varchar(50)')
+        $pdo->exec("ALTER TABLE `stock_movements` MODIFY COLUMN `reference_type` VARCHAR(50) NOT NULL");
 
     // อัปเดตราคาใน stock_movements เก่า
-    $pdo->exec("
+    if(!in_array('unit_price',$mov_cols,true)) $pdo->exec("
         UPDATE stock_movements sm 
         JOIN materials m ON sm.material_id = m.material_id 
         SET sm.unit_price = m.unit_price, 

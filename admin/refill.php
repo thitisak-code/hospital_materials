@@ -6,7 +6,7 @@
  * และการเติมตามคำขอ พร้อมบันทึกประวัติการเติมและออกเลขที่ Refill
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 $user_id = $_SESSION['user_id'];
 

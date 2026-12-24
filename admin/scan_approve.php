@@ -4,7 +4,8 @@
  * สำหรับ Super Admin / เจ้าหน้าที่คลังกลาง โรงพยาบาลมหาสารคาม
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+hubRequireManager();
+require_once __DIR__.'/../includes/request_security.php';
 
 // AJAX Endpoint: ดึงข้อมูลใบขอเบิกพัสดุ
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_requisition') {
@@ -17,14 +18,16 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_requisition') {
     }
 
     $stmt = $pdo->prepare("
-        SELECT r.*, u.unit_name, u.unit_code, usr.full_name AS requester_name
+        SELECT r.*, u.unit_name, u.unit_code, usr.full_name AS requester_name,wh.name AS warehouse_name,wh.warehouse_id
         FROM requisitions r
+        LEFT JOIN hm_request_source src ON src.requisition_id=r.requisition_id
+        JOIN hm_warehouses wh ON wh.warehouse_id=COALESCE(src.warehouse_id,1)
         JOIN units u ON r.unit_id = u.unit_id
         JOIN users usr ON r.user_id = usr.user_id
-        WHERE r.requisition_no = ? OR r.requisition_id = ?
+        WHERE (r.requisition_no = ? OR r.requisition_id = ?) AND (?=0 OR wh.warehouse_id=?)
         LIMIT 1
     ");
-    $stmt->execute([$req_no, is_numeric($req_no) ? (int)$req_no : 0]);
+    $stmt->execute([$req_no, is_numeric($req_no) ? (int)$req_no : 0,hubScope(),hubScope()]);
     $req = $stmt->fetch();
 
     if (!$req) {
@@ -54,13 +57,15 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_requisition') {
 
 // ดึงรายการใบขอเบิกที่ค้างรออนุมัติ (Status: pending) สำหรับแสดงปุ่มลัด
 $pending_reqs = $pdo->query("
-    SELECT r.*, u.unit_name, u.unit_code, COUNT(ri.item_id) AS total_items
+    SELECT r.*, u.unit_name, u.unit_code, wh.name AS warehouse_name, COUNT(ri.item_id) AS total_items
     FROM requisitions r
+    LEFT JOIN hm_request_source src ON src.requisition_id=r.requisition_id
+    JOIN hm_warehouses wh ON wh.warehouse_id=COALESCE(src.warehouse_id,1)
     JOIN units u ON r.unit_id = u.unit_id
     LEFT JOIN requisition_items ri ON r.requisition_id = ri.requisition_id
-    WHERE r.status = 'pending'
+    WHERE r.status = 'pending' AND (".hubScope()."=0 OR wh.warehouse_id=".hubScope().")
     GROUP BY r.requisition_id
-    ORDER BY r.requisition_id DESC
+    ORDER BY r.request_date DESC, r.requisition_id DESC
 ")->fetchAll();
 
 $flash = getFlash();
@@ -209,7 +214,7 @@ $flash = getFlash();
 <!-- Mobile Bottom Navigation Bar (สำหรับโทรศัพท์มือถือ Super Admin) -->
 <nav class="mobile-bottom-nav d-lg-none">
     <!-- 1. คลังกลาง -->
-    <a href="dashboard.php" class="bottom-nav-item">
+    <a href="<?= h(hubHome()) ?>" class="bottom-nav-item">
         <i class="fa-solid fa-warehouse"></i>
         <span>คลังกลาง</span>
     </a>
@@ -232,7 +237,7 @@ $flash = getFlash();
     </button>
 
     <!-- 5. ใบขอเบิกค้างจ่าย -->
-    <a href="dashboard.php#requisitions_section" class="bottom-nav-item text-primary">
+    <a href="requisitions.php" class="bottom-nav-item text-primary">
         <i class="fa-solid fa-file-invoice"></i>
         <span>ใบขอเบิก</span>
     </a>
@@ -302,7 +307,7 @@ $flash = getFlash();
                                         <span class="badge bg-warning text-dark">รออนุมัติ</span>
                                     </div>
                                     <div class="small text-muted mt-1">
-                                        หน่วยงาน: <strong><?= h($pr['unit_name']) ?></strong> (<?= $pr['total_items'] ?> รายการ)
+                                        หน่วยงาน: <strong><?= h($pr['unit_name']) ?></strong> (<?= $pr['total_items'] ?> รายการ) · คลังจ่าย <?= h($pr['warehouse_name']) ?>
                                     </div>
                                 </button>
                             <?php endforeach; ?>
@@ -336,6 +341,7 @@ $flash = getFlash();
         <!-- Approval Form (POST to borrow_action.php) -->
         <form method="POST" action="<?= BASE_URL ?>/unit/borrow_action.php" id="approveForm">
             <input type="hidden" name="action" value="approve_requisition">
+            <input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
             <input type="hidden" name="requisition_id" id="formRequisitionId">
             <input type="hidden" name="redirect_to" value="admin/scan_approve.php">
 
@@ -437,7 +443,7 @@ $flash = getFlash();
         const items = data.items;
 
         document.getElementById('resReqNo').innerText = r.requisition_no;
-        document.getElementById('resReqUnitName').innerText = `${r.unit_name} (${r.unit_code})`;
+        document.getElementById('resReqUnitName').innerText = `${r.unit_name} (${r.unit_code}) · คลังจ่าย ${r.warehouse_name}`;
         document.getElementById('resReqUser').innerText = r.requester_name;
         document.getElementById('resReqDate').innerText = r.request_date;
         document.getElementById('resReqNote').innerText = r.note ? `หมายเหตุ: ${r.note}` : '';
@@ -522,6 +528,9 @@ $flash = getFlash();
                 const aInput = document.createElement('input');
                 aInput.type = 'hidden'; aInput.name = 'action'; aInput.value = 'reject_requisition';
                 form.appendChild(aInput);
+                const csrf=document.createElement('input');
+                csrf.type='hidden'; csrf.name='csrf'; csrf.value=<?= json_encode(formToken()) ?>;
+                form.appendChild(csrf);
 
                 const idInput = document.createElement('input');
                 idInput.type = 'hidden'; idInput.name = 'requisition_id'; idInput.value = reqId;

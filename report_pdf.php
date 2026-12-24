@@ -17,6 +17,7 @@ checkAuth();
 $pdfStage = 'DATA';
 
 $type   = $_GET['type'] ?? 'inventory'; // 'inventory', 'unit', 'borrows', 'requisition'
+if(!warehouseManager() && $_SESSION['role']!=='super_admin' && !in_array($type,['inventory','unit','requisition'],true)){http_response_code(403);exit;}
 if ($type === 'borrows') {
     require_once __DIR__.'/includes/borrow_availability.php';
     if (!borrowAvailable($pdo)) {
@@ -26,6 +27,9 @@ if ($type === 'borrows') {
     }
 }
 $unit_id = isset($_GET['unit_id']) ? (int)$_GET['unit_id'] : (int)($_SESSION['unit_id'] ?? 1);
+if($type==='unit' && $_SESSION['role']!=='super_admin'){
+    if($unit_id<=1 || (hubScope()?!hubQuery($pdo,'SELECT 1 FROM units u LEFT JOIN hm_warehouse_units a ON a.unit_id=u.unit_id WHERE u.unit_id=? AND COALESCE(a.warehouse_id,1)=?',[$unit_id,hubScope()])->fetchColumn():$unit_id!==(int)$_SESSION['unit_id'])){http_response_code(403);exit;}
+}
 $req_id  = isset($_GET['req_id']) ? (int)$_GET['req_id'] : 0;
 
 require_once __DIR__.'/includes/thai_pdf.php';
@@ -107,13 +111,18 @@ $html = '';
 // แบบที่ 1: รายงานคลังพัสดุและเวชภัณฑ์กลาง (Central Inventory)
 // -------------------------------------------------------------
 if ($type === 'inventory') {
-    $materials = $pdo->query("
-        SELECT m.*, COALESCE(us.quantity, 0) AS central_stock
+    $bound=hubScope()?:($_SESSION['role']==='unit_admin'?(int)hubForUnit($pdo,(int)$_SESSION['unit_id'])['warehouse_id']:0);
+    $inventoryId=(int)($_GET['hub']??($bound?:1));
+    if($bound && $bound!==$inventoryId){http_response_code(403);exit;}
+    $inventoryName=hubQuery($pdo,'SELECT name FROM hm_warehouses WHERE warehouse_id=?',[$inventoryId])->fetchColumn();
+    if ($inventoryName===false) { http_response_code(404); exit('ไม่พบคลัง'); }
+    $materials = hubQuery($pdo,"
+        SELECT m.*, COALESCE(us.quantity,0) AS central_stock
         FROM materials m
         LEFT JOIN unit_stocks us ON m.material_id = us.material_id AND us.unit_id = 1
         ORDER BY m.material_id ASC
-    ")->fetchAll();
-    $materials = filterReportRows($materials, $type, $partial);
+    ",[])->fetchAll();
+    $materials = filterReportRows($materials, $type, $partial,'ยอดคงเหลือ · '.$inventoryName);
 
     $total_qty = 0;
     foreach ($materials as $m) $total_qty += (int)$m['central_stock'];
@@ -125,7 +134,7 @@ if ($type === 'inventory') {
         <tr>
             <td colspan="2"><strong>ส่วนราชการ:</strong> ' . h($doc['sender']) . '</td></tr>
         <tr><td style="width:50%"><strong>ที่:</strong> ' . $doc_number . '</td><td><strong>วันที่:</strong> ' . $todayThai . '</td></tr>
-        <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปสถานะพัสดุและเวชภัณฑ์คงคลังกลาง</td>
+        <tr><td colspan="2"><strong>เรื่อง:</strong> รายงานสรุปสถานะพัสดุและเวชภัณฑ์คงเหลือ '.h($inventoryName).'</td>
         </tr>
         <tr>
             <td colspan="2"><strong>เรียน:</strong> ' . h($doc['recipient']) . '</td>
@@ -133,7 +142,7 @@ if ($type === 'inventory') {
     </table>
 
     <p style="text-indent: 2.5cm; margin-bottom: 8px;">
-        ด้วย ' . h($doc['office']) . ' ได้ดำเนินการตรวจนับยอดคงคลังวัสดุและเวชภัณฑ์กลาง ' . h($doc['hospital']) . ' ประจำงวด มีรายละเอียดพัสดุคงคลังดังตารางต่อไปนี้
+        ด้วย ' . h($doc['office']) . ' ได้ดำเนินการตรวจนับยอดคงเหลือของ '.h($inventoryName).' ' . h($doc['hospital']) . ' ประจำงวด มีรายละเอียดพัสดุคงคลังดังตารางต่อไปนี้
     </p>
 
     <table class="table-data">
@@ -294,8 +303,10 @@ elseif ($type === 'unit') {
 elseif ($type === 'requisition') {
     $req_stmt = $pdo->prepare("
         SELECT r.*, u.unit_name, u.unit_code, u.location, usr.full_name AS requester_name,
-               u_app.full_name AS approver_name
+               u_app.full_name AS approver_name,wh.warehouse_id,wh.name AS warehouse_name
         FROM requisitions r
+        LEFT JOIN hm_request_source src ON src.requisition_id=r.requisition_id
+        JOIN hm_warehouses wh ON wh.warehouse_id=COALESCE(src.warehouse_id,1)
         JOIN units u ON r.unit_id = u.unit_id
         JOIN users usr ON r.user_id = usr.user_id
         LEFT JOIN users u_app ON r.approved_by = u_app.user_id
@@ -308,122 +319,31 @@ elseif ($type === 'requisition') {
         die("ไม่พบข้อมูลใบขอเบิกพัสดุ");
     }
 
-    $items_stmt = $pdo->prepare("
-        SELECT ri.*, m.material_code, m.material_name, m.unit_unit, m.category
-        FROM requisition_items ri
-        JOIN materials m ON ri.material_id = m.material_id
-        WHERE ri.requisition_id = ?
-    ");
-    $items_stmt->execute([$req_id]);
-    $req_items = $items_stmt->fetchAll();
-
-    $status_text = 'รออนุมัติ / ยังไม่จ่ายของ';
-    if ($req['status'] === 'completed' || $req['status'] === 'approved') {
-        $status_text = 'อนุมัติจ่ายและรับของเรียบร้อยแล้ว';
-    } elseif ($req['status'] === 'rejected') {
-        $status_text = 'ไม่อนุมัติคำขอ';
+    if(hubScope())hubCheckScope((int)$req['warehouse_id']);
+    elseif (($_SESSION['role']??'')!=='super_admin' && (int)$req['unit_id']!==(int)($_SESSION['unit_id']??0)) {
+        http_response_code(403);
+        exit('ไม่มีสิทธิ์พิมพ์ใบเบิกของหน่วยงานอื่น');
     }
-
-    $html = '
-    <table style="width: 100%; margin-bottom: 5px;">
-        <tr>
-            <td style="width: 75%; vertical-align: top;">
-                <div style="font-size: 24pt; font-weight: bold; line-height: 1.1;">ใบขอเบิกพัสดุและเวชภัณฑ์</div>
-                <div style="font-size: 17pt; font-weight: bold; color: #004d40;">' . h($doc['hospital']) . '</div>
-                <div style="font-size: 14pt; color: #555;">เลขที่ใบเบิก: <strong>' . h($req['requisition_no']) . '</strong></div>
-            </td>
-            <td style="width: 25%; text-align: right; vertical-align: middle;">
-                <barcode code="' . h($req['requisition_no']) . '" type="QR" class="barcode" size="1.2" error="M" disableborder="1" />
-                <div style="font-size: 11pt; text-align: center; color: #666;">สแกนเพื่อจ่ายของ</div>
-            </td>
-        </tr>
-    </table>
-
-    <table class="memo-meta" style="margin-top: 5px;">
-        ' . ($doc['recipient']!=='' ? '<tr><td colspan="2"><strong>เรียน:</strong> '.h($doc['recipient']).'</td></tr>' : '') . '
-        <tr>
-            <td style="width: 50%;"><strong>หน่วยงานที่ขอเบิก:</strong> ' . h($req['unit_name']) . ' (' . h($req['unit_code']) . ')</td>
-            <td style="width: 50%;"><strong>วันที่ขอเบิก:</strong> ' . thaiDate($req['request_date'], true) . '</td>
-        </tr>
-        <tr>
-            <td><strong>สถานที่รับส่ง:</strong> ' . h($req['location'] ?? 'คลังกลาง') . '</td>
-            <td><strong>สถานะใบเบิก:</strong> ' . $status_text . '</td>
-        </tr>
-        <tr>
-            <td colspan="2"><strong>หมายเหตุ / วัตถุประสงค์:</strong> ' . h($req['note'] ?? '-') . '</td>
-        </tr>
-    </table>
-
-    <table class="table-data">
-        <thead>
-            <tr>
-                <th style="width: 7%;">ลำดับ</th>
-                <th style="width: 18%;">รหัสพัสดุ</th>
-                <th style="width: 39%;">รายการพัสดุ / เวชภัณฑ์</th>
-                <th style="width: 15%;">จำนวนขอเบิก</th>
-                <th style="width: 10%;">หน่วยนับ</th>
-                <th style="width: 10%;">จำนวนจ่าย</th>
-            </tr>
-        </thead>
-        <tbody>';
-
-    $i = 1;
-    $total_requested = 0;
-    $total_approved = 0;
-
-    foreach ($req_items as $item) {
-        $total_requested += (int)$item['quantity_requested'];
-        $total_approved  += (int)$item['quantity_approved'];
-
-        $html .= '
-            <tr>
-                <td class="text-center">' . $i++ . '</td>
-                <td class="text-center">' . h($item['material_code']) . '</td>
-                <td>' . h($item['material_name']) . '</td>
-                <td class="text-center fw-bold">' . number_format($item['quantity_requested']) . '</td>
-                <td class="text-center">' . h($item['unit_unit']) . '</td>
-                <td class="text-center fw-bold">' . ($item['quantity_approved'] > 0 ? number_format($item['quantity_approved']) : '-') . '</td>
-            </tr>';
-    }
-
-    $html .= '
-            <tr style="background-color: #f8f8f8; font-weight: bold;">
-                <td colspan="3" class="text-center">รวมจำนวนพัสดุทั้งสิ้น (' . count($req_items) . ' รายการ)</td>
-                <td class="text-center">' . number_format($total_requested) . '</td>
-                <td></td>
-                <td class="text-center">' . ($total_approved > 0 ? number_format($total_approved) : '-') . '</td>
-            </tr>
-        </tbody>
-    </table>
-
-    <table class="signature-container" style="margin-top: 8px;">
-        <tr>
-            <td class="signature-box" style="width: 25%; font-size: 13pt;">
-                (๑) ผู้ขอเบิก<br><br>
-                ลงชื่อ...........................................<br>
-                ( ' . h($req['requester_name']) . ' )<br>
-                วันที่ ......../......../..............
-            </td>
-            <td class="signature-box" style="width: 25%; font-size: 13pt;">
-                (๒) หัวหน้าหน่วยงาน<br><br>
-                ลงชื่อ...........................................<br>
-                (...........................................)<br>
-                วันที่ ......../......../..............
-            </td>
-            <td class="signature-box" style="width: 25%; font-size: 13pt;">
-                (๓) เจ้าหน้าที่คลังผู้จ่ายของ<br><br>
-                ลงชื่อ...........................................<br>
-                ( ' . h($req['approver_name'] ?? 'เจ้าหน้าที่คลังกลาง') . ' )<br>
-                วันที่ ......../......../..............
-            </td>
-            <td class="signature-box" style="width: 25%; font-size: 13pt;">
-                (๔) ผู้รับพัสดุ<br><br>
-                ลงชื่อ...........................................<br>
-                (...........................................)<br>
-                วันที่ ......../......../..............
-            </td>
-        </tr>
-    </table>';
+    $items_stmt=$pdo->prepare("SELECT ri.*,m.material_code,m.material_name,m.unit_unit,m.category,
+        COALESCE((SELECT l.unit_price FROM hm_warehouse_log l WHERE l.warehouse_id=? AND l.reference_no=? AND l.material_id=ri.material_id AND l.change_qty<0 LIMIT 1),
+        (SELECT s.unit_price FROM stock_movements s WHERE s.material_id=ri.material_id
+            AND s.unit_id=1 AND s.movement_type='out' AND s.reference_type='requisition'
+            AND s.reference_id=? ORDER BY s.movement_id DESC LIMIT 1),m.unit_price) AS unit_price
+        FROM requisition_items ri JOIN materials m ON m.material_id=ri.material_id
+        WHERE ri.requisition_id=? ORDER BY ri.item_id");
+    $items_stmt->execute([$req['warehouse_id'],$req['requisition_no'],$req['requisition_no'],$req_id]);
+    $req_items=$items_stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (!$req_items) { http_response_code(404); exit('ไม่มีรายการในใบเบิก'); }
+    require_once __DIR__.'/includes/warehouse_pdf.php';
+    require_once __DIR__.'/includes/warehouse_layout.php';
+    $pdfStage='RENDER';
+    $req['destination']=(int)$req['warehouse_id']===1?($doc['recipient'] ?: (getSetting('doc_office','') ?: 'กองคลัง')):$req['warehouse_name'];
+    $bytes=WarehousePaper::centralRequest($req,$req_items);
+    header('Content-Type: application/pdf');
+    header('Cache-Control: private, no-store');
+    header('Content-Disposition: inline; filename="P3101-'.$req_id.'.pdf"');
+    echo $bytes;
+    exit;
 }
 
 // -------------------------------------------------------------

@@ -41,12 +41,8 @@ $scanPath = $scanCode !== '' && mb_strlen($scanCode)<=100
 
 // หากเข้าสู่ระบบอยู่แล้ว ให้ Redirect ไปยังหน้า Dashboard ตามสิทธิ์
 if (isset($_SESSION['user_id'])) {
-    if ($scanPath) { header('Location: '.$scanPath); exit; }
-    if ($_SESSION['role'] === 'super_admin') {
-        header("Location: " . BASE_URL . "/admin/dashboard.php");
-    } else {
-        header("Location: " . BASE_URL . "/unit/dashboard.php");
-    }
+    if ($scanPath && !hubScope()) { header('Location: '.$scanPath); exit; }
+    header('Location: '.hubHome());
     exit;
 }
 
@@ -79,7 +75,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$username]);
         $user = $stmt->fetch();
 
-        if ($user && password_verify($password, $user['password'])) {
+        $state=$user?hubQuery($pdo,'SELECT active,revision FROM hm_account_state WHERE user_id=?',[$user['user_id']])->fetch():false;
+        if ($user && ($state['active']??1) && password_verify($password, $user['password'])) {
+            session_regenerate_id(true);
+            $_SESSION['revision']=(int)($state['revision']??0);
             // รหัสผ่านถูกต้อง บันทึกข้อมูลลงใน Session
             $_SESSION['user_id']   = (int)$user['user_id'];
             $_SESSION['username']  = $user['username'];
@@ -116,13 +115,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Redirect แยกสิทธิ์ทันที
-            if ($scanPath) { header('Location: '.$scanPath); exit; }
-            if ($user['role'] === 'super_admin') {
-                header("Location: " . BASE_URL . "/admin/dashboard.php");
-            } else {
-                header("Location: " . BASE_URL . "/unit/dashboard.php");
-            }
+            hubSession($pdo,$user);
+            if ($scanPath && !hubScope()) { header('Location: '.$scanPath); exit; }
+            header('Location: '.hubHome());
             exit;
         } else {
             $error_message = 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';

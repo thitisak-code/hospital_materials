@@ -10,13 +10,13 @@ checkAuth();
 require_once __DIR__.'/../includes/request_security.php';
 
 // ตรวจสอบ unit_id ที่กำลังเปิดดู
-if ($_SESSION['role'] === 'super_admin' && isset($_GET['unit_id'])) {
+if ((warehouseManager() || $_SESSION['role'] === 'super_admin') && isset($_GET['unit_id'])) {
     $current_unit_id = (int)$_GET['unit_id'];
 } else {
     $current_unit_id = (int)($_SESSION['unit_id'] ?? 0);
 }
 
-if ($current_unit_id === 1 && $_SESSION['role'] === 'super_admin' && !isset($_GET['unit_id'])) {
+if ($current_unit_id === 1 && (warehouseManager() || $_SESSION['role'] === 'super_admin') && !isset($_GET['unit_id'])) {
     header("Location: " . BASE_URL . "/admin/dashboard.php");
     exit;
 }
@@ -26,7 +26,7 @@ $unit_stmt = $pdo->prepare("SELECT * FROM units WHERE unit_id = ?");
 $unit_stmt->execute([$current_unit_id]);
 $current_unit = $unit_stmt->fetch();
 
-if (!$current_unit) {
+if (!$current_unit || $current_unit_id<=1) {
     die("ไม่พบข้อมูลหน่วยงาน");
 }
 
@@ -35,13 +35,15 @@ $categories_stmt = $pdo->query("SELECT * FROM categories ORDER BY category_id AS
 $categories = $categories_stmt->fetchAll();
 
 // ดึงรายการหน่วยงานอื่น สำหรับขอยืมพัสดุ
-$other_units = $pdo->query("SELECT * FROM units WHERE unit_id != {$current_unit_id} AND unit_id != 1 ORDER BY unit_id ASC")->fetchAll();
 
 // ดึงข้อมูลวัสดุทั้งหมด พร้อมสต็อกในหน่วยงานนี้ และสต็อกคลังกลาง
+$supplyHub=hubForUnit($pdo,$current_unit_id);
+$supplyId=(int)$supplyHub['warehouse_id'];
+$other_units=hubQuery($pdo,'SELECT u.* FROM units u LEFT JOIN hm_warehouse_units a ON a.unit_id=u.unit_id WHERE u.unit_id<>? AND u.unit_id>1 AND COALESCE(a.warehouse_id,1)=? ORDER BY u.unit_id',[$current_unit_id,$supplyId])->fetchAll();
 $stocks_stmt = $pdo->prepare("
     SELECT m.*, 
            COALESCE(us.quantity, 0) AS unit_stock,
-           COALESCE(central_s.quantity, 0) AS central_stock
+           COALESCE(central_s.quantity,0) AS central_stock
     FROM materials m
     LEFT JOIN unit_stocks us ON m.material_id = us.material_id AND us.unit_id = ?
     LEFT JOIN unit_stocks central_s ON m.material_id = central_s.material_id AND central_s.unit_id = 1
@@ -64,35 +66,9 @@ foreach ($materials as $m) {
     }
 }
 
-// ดึงประวัติใบขอเบิกพัสดุของหน่วยงานนี้ (Requisitions)
-$my_reqs_stmt = $pdo->prepare("
-    SELECT r.*, COUNT(ri.item_id) AS total_items, SUM(ri.quantity_requested) AS total_qty_req,
-           usr.full_name AS requester_name, u_app.full_name AS approver_name
-    FROM requisitions r
-    JOIN users usr ON r.user_id = usr.user_id
-    LEFT JOIN users u_app ON r.approved_by = u_app.user_id
-    LEFT JOIN requisition_items ri ON r.requisition_id = ri.requisition_id
-    WHERE r.unit_id = ?
-    GROUP BY r.requisition_id
-    ORDER BY r.requisition_id DESC
-");
-$my_reqs_stmt->execute([$current_unit_id]);
-$my_requisitions = $my_reqs_stmt->fetchAll();
-
-// แยกรายการใบขอเบิกของหน่วย: รอคลังกลางจ่าย, อนุมัติแล้ว, ไม่อนุมัติ (ไม่รวมกัน)
-$my_pending_reqs   = [];
-$my_completed_reqs = [];
-$my_rejected_reqs  = [];
-foreach ($my_requisitions as $mr) {
-    if ($mr['status'] === 'pending') {
-        $my_pending_reqs[] = $mr;
-    } elseif ($mr['status'] === 'completed' || $mr['status'] === 'approved') {
-        $my_completed_reqs[] = $mr;
-    } else {
-        $my_rejected_reqs[] = $mr;
-    }
-}
-
+$pendingCount=$pdo->prepare("SELECT COUNT(*) FROM requisitions WHERE unit_id=? AND status='pending'");
+$pendingCount->execute([$current_unit_id]);
+$waiting=(int)$pendingCount->fetchColumn();
 // ดึงประวัติการนำพัสดุออกจากห้องไปใช้งาน (Unit Usages)
 require_once __DIR__.'/../includes/usage_service.php';
 require_once __DIR__.'/../includes/usage_history_data.php';
@@ -269,15 +245,17 @@ $flash = getFlash();
             body {
                 padding-bottom: 78px !important;
             }
-            .floating-cart-btn, .floating-use-btn {
+            .floating-use-btn {
                 display: none !important;
             }
+            #floatingCartBtn {bottom:calc(87px + env(safe-area-inset-bottom));right:12px}
+            body:has(#floatingCartBtn[style*="block"]) {padding-bottom:155px!important}
         }
     </style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/app.css?v=20261102">
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/unit-stock.css?v=2">
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/usage-cart.css?v=1">
-<script defer src="<?= BASE_URL ?>/assets/unit-stock.js?v=2"></script>
+<script defer src="<?= BASE_URL ?>/assets/unit-stock.js?v=3"></script>
 <script src="<?= BASE_URL ?>/assets/app.js?v=20261102" defer></script>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/shell.css?v=1">
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/surfaces.css?v=1">
@@ -330,11 +308,10 @@ $flash = getFlash();
     </a>
 
     <!-- 4. ใบขอเบิกคลังกลาง -->
-    <button type="button" class="bottom-nav-item text-success" onclick="openCartModal()">
-        <span id="mobileBottomReqBadge" class="bottom-nav-badge d-none">0</span>
+    <a href="requisitions.php?unit_id=<?= (int)$current_unit_id ?>" class="bottom-nav-item text-success">
         <?= uiIcon('cart') ?>
         <span>ใบขอเบิก</span>
-    </button>
+    </a>
 
     <!-- 5. เมนู / ประวัติ -->
     <button type="button" class="bottom-nav-item" data-bs-toggle="offcanvas" data-bs-target="#unitMobileMenu">
@@ -379,7 +356,7 @@ $flash = getFlash();
         <div class="unit-tools">
             <a href="<?= BASE_URL ?>/unit/scan.php<?= h($navUnitQuery) ?>"><i class="fa-solid fa-qrcode"></i> สแกนรหัส</a>
             <button type="button" data-bs-toggle="modal" data-bs-target="#multiUseModal"><i class="fa-solid fa-clipboard-list"></i> ตะกร้าเบิกใช้ <b id="multiUseCountBadge">0</b></button>
-            <button type="button" class="unit-primary" onclick="openCartModal()"><i class="fa-solid fa-file-invoice"></i> ใบขอเบิกคลังกลาง <b id="cartCountBadge">0</b></button>
+            <button type="button" class="unit-primary" onclick="openCartModal()"><i class="fa-solid fa-file-invoice"></i> ตะกร้าขอเบิกคลังกลาง <b id="cartCountBadge">0</b></button>
         </div>
     </header>
     <div class="unit-metrics" role="group" aria-label="กรองตามสถานะคงคลัง">
@@ -400,7 +377,7 @@ $flash = getFlash();
     <section id="materialsSection" aria-labelledby="registerTitle">
         <div class="register-head">
             <h2 id="registerTitle">ทะเบียนพัสดุคงคลัง</h2>
-            <a href="#requisitions_tab" id="pendingLink"><i class="fa-regular fa-clock"></i> ใบขอเบิกรอจ่าย <?= count($my_pending_reqs) ?> ฉบับ <i class="fa-solid fa-angle-right"></i></a>
+            <a href="requisitions.php?unit_id=<?= (int)$current_unit_id ?>" id="pendingLink"><i class="fa-regular fa-clock"></i> ใบขอเบิกรอจ่าย <?= $waiting ?> ฉบับ <i class="fa-solid fa-angle-right"></i></a>
         </div>
         <div class="register-filters">
             <label class="register-search"><i class="fa-solid fa-magnifying-glass"></i>
@@ -480,13 +457,9 @@ $flash = getFlash();
     <div class="card p-4 bg-white" id="history_tabs">
         <h2 class="stock-history-title">ประวัติการดำเนินงาน</h2>
         <ul class="nav nav-tabs mb-4" role="tablist">
+
             <li class="nav-item">
-                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#requisitions_tab" type="button">
-                    <i class="fa-solid fa-file-invoice me-1 text-primary"></i> ใบขอเบิกคลังกลาง (<?= count($my_requisitions) ?>)
-                </button>
-            </li>
-            <li class="nav-item">
-                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#usages_tab" type="button">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#usages_tab" type="button">
                     <i class="fa-solid fa-clipboard-check me-1 text-success"></i> ประวัติการเบิกใช้ (<?= count($my_usages) ?>)
                 </button>
             </li>
@@ -498,174 +471,9 @@ $flash = getFlash();
         </ul>
 
         <div class="tab-content">
-            <!-- Tab 1: Requisitions History (แยกสถานะ จ่ายแล้ว กับ ยังไม่จ่าย ออกจากกัน) -->
-            <div class="tab-pane fade show active" id="requisitions_tab">
-                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-                    <div>
-                        <h5 class="fw-bold mb-1 text-dark">ใบขอเบิกพัสดุจากคลังกลาง</h5>
-                        <p class="text-muted small mb-0">ตรวจสอบสถานะและพิมพ์ใบขอเบิกตามเลขที่เอกสาร</p>
-                    </div>
-                    <button class="btn btn-sm btn-success rounded-3 shadow-sm" onclick="openCartModal()">
-                        <i class="fa-solid fa-plus me-1"></i> สร้างใบขอเบิก
-                    </button>
-                </div>
-
-                <!-- Sub-nav Tabs แยกสถานะ -->
-                <ul class="nav nav-pills mb-3 border-bottom pb-2 gap-2" id="unitReqSubTabs" role="tablist">
-                    <li class="nav-item">
-                        <button class="nav-link active rounded-pill px-3 py-1 fw-semibold small" id="unit-pending-btn" data-bs-toggle="pill" data-bs-target="#unit-sub-pending" type="button">
-                            <i class="fa-solid fa-clock text-warning me-1"></i> รอจ่ายพัสดุ
-                            <span class="badge bg-warning text-dark rounded-pill ms-1"><?= count($my_pending_reqs) ?></span>
-                        </button>
-                    </li>
-                    <li class="nav-item">
-                        <button class="nav-link rounded-pill px-3 py-1 fw-semibold small" id="unit-completed-btn" data-bs-toggle="pill" data-bs-target="#unit-sub-completed" type="button">
-                            <i class="fa-solid fa-circle-check text-success me-1"></i> อนุมัติแล้ว
-                            <span class="badge bg-success rounded-pill ms-1"><?= count($my_completed_reqs) ?></span>
-                        </button>
-                    </li>
-                    <li class="nav-item">
-                        <button class="nav-link rounded-pill px-3 py-1 fw-semibold small" id="unit-rejected-btn" data-bs-toggle="pill" data-bs-target="#unit-sub-rejected" type="button">
-                            <i class="fa-solid fa-ban text-danger me-1"></i> ไม่อนุมัติ
-                            <span class="badge bg-danger rounded-pill ms-1"><?= count($my_rejected_reqs) ?></span>
-                        </button>
-                    </li>
-                </ul>
-
-                <div class="tab-content" id="unitReqSubTabsContent">
-                    <!-- Sub 1: รอจ่ายพัสดุ -->
-                    <div class="tab-pane fade show active" id="unit-sub-pending">
-                        <?php if (empty($my_pending_reqs)): ?>
-                            <div class="text-center py-4 text-muted">
-                                <i class="fa-solid fa-circle-check fa-2x text-success opacity-50 mb-2"></i>
-                                <p class="mb-0">ไม่มีใบขอเบิกที่ค้างรอคลังกลางจ่าย</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th style="width: 140px;">เลขที่ใบเบิก</th>
-                                            <th>วันที่ส่งขอ</th>
-                                            <th>ผู้ทำรายการ</th>
-                                            <th class="text-center">จำนวนรายการ</th>
-                                            <th class="text-center">จำนวนรวม</th>
-                                            <th class="text-center">สถานะ</th>
-                                            <th class="text-center" style="width: 200px;">การดำเนินการ</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($my_pending_reqs as $mr): ?>
-                                            <tr>
-                                                <td><span class="badge bg-dark font-monospace fs-6"><?= h($mr['requisition_no']) ?></span></td>
-                                                <td><small><?= thaiDate($mr['request_date']) ?></small></td>
-                                                <td><small class="text-muted"><?= h($mr['requester_name']) ?></small></td>
-                                                <td class="text-center fw-bold"><?= number_format($mr['total_items']) ?> รายการ</td>
-                                                <td class="text-center fw-bold text-teal" style="color: var(--mhk-primary);"><?= number_format($mr['total_qty_req']) ?></td>
-                                                <td class="text-center"><span class="badge bg-warning text-dark"><i class="fa-solid fa-clock me-1"></i> รอคลังกลางจ่าย</span></td>
-                                                <td class="text-center">
-                                                    <div class="btn-group btn-group-sm">
-                                                        <button type="button" class="btn btn-outline-dark" onclick="openReqQr('<?= h($mr['requisition_no']) ?>')" title="แสดง QR Code นำไปให้คลังสแกนจ่าย">
-                                                            <i class="fa-solid fa-qrcode me-1"></i> QR
-                                                        </button>
-                                                        <a href="<?= BASE_URL ?>/report_pdf.php?type=requisition&req_id=<?= $mr['requisition_id'] ?>" target="_blank" class="btn btn-outline-danger" title="พิมพ์ใบเบิก (PDF)">
-                                                            <i class="fa-solid fa-file-pdf me-1"></i> พิมพ์
-                                                        </a>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-
-                    <!-- Sub 2: อนุมัติแล้ว -->
-                    <div class="tab-pane fade" id="unit-sub-completed">
-                        <?php if (empty($my_completed_reqs)): ?>
-                            <div class="text-center py-4 text-muted">
-                                <i class="fa-regular fa-folder-open fa-2x text-secondary opacity-50 mb-2"></i>
-                                <p class="mb-0">ยังไม่มีใบขอเบิกที่อนุมัติแล้ว</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th style="width: 140px;">เลขที่ใบเบิก</th>
-                                            <th>วันที่เบิกขอ</th>
-                                            <th>ผู้อนุมัติจ่าย / วันที่ได้รับ</th>
-                                            <th class="text-center">จำนวนรายการ</th>
-                                            <th class="text-center">จำนวนรวม</th>
-                                            <th class="text-center">สถานะ</th>
-                                            <th class="text-center" style="width: 160px;">การดำเนินการ</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($my_completed_reqs as $mr): ?>
-                                            <tr>
-                                                <td><span class="badge bg-secondary font-monospace fs-6"><?= h($mr['requisition_no']) ?></span></td>
-                                                <td><small><?= thaiDate($mr['request_date']) ?></small></td>
-                                                <td>
-                                                    <div class="fw-semibold text-dark"><i class="fa-solid fa-user-check me-1 text-success"></i> <?= h($mr['approver_name'] ?? 'คลังกลาง') ?></div>
-                                                    <small class="text-muted"><?= thaiDate($mr['approved_date'] ?? $mr['request_date']) ?></small>
-                                                </td>
-                                                <td class="text-center fw-bold"><?= number_format($mr['total_items']) ?> รายการ</td>
-                                                <td class="text-center fw-bold text-success"><?= number_format($mr['total_qty_req']) ?></td>
-                                                <td class="text-center"><span class="badge bg-success"><i class="fa-solid fa-circle-check me-1"></i> อนุมัติแล้ว</span></td>
-                                                <td class="text-center">
-                                                    <a href="<?= BASE_URL ?>/report_pdf.php?type=requisition&req_id=<?= $mr['requisition_id'] ?>" target="_blank" class="btn btn-sm btn-outline-danger" title="พิมพ์ใบเบิก (PDF)">
-                                                        <i class="fa-solid fa-file-pdf me-1"></i> พิมพ์ใบเบิก
-                                                    </a>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-
-                    <!-- Sub 3: ไม่อนุมัติ -->
-                    <div class="tab-pane fade" id="unit-sub-rejected">
-                        <?php if (empty($my_rejected_reqs)): ?>
-                            <div class="text-center py-4 text-muted">
-                                <i class="fa-regular fa-circle-check fa-2x text-secondary opacity-50 mb-2"></i>
-                                <p class="mb-0">ไม่มีรายการใบเบิกที่ถูกไม่อนุมัติ</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th style="width: 140px;">เลขที่ใบเบิก</th>
-                                            <th>วันที่ส่งขอ</th>
-                                            <th>ผู้ทำรายการ</th>
-                                            <th class="text-center">จำนวนรายการ</th>
-                                            <th class="text-center">สถานะ</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($my_rejected_reqs as $mr): ?>
-                                            <tr>
-                                                <td><span class="badge bg-dark font-monospace fs-6"><?= h($mr['requisition_no']) ?></span></td>
-                                                <td><small><?= thaiDate($mr['request_date']) ?></small></td>
-                                                <td><small class="text-muted"><?= h($mr['requester_name']) ?></small></td>
-                                                <td class="text-center fw-bold"><?= number_format($mr['total_items']) ?> รายการ</td>
-                                                <td class="text-center"><span class="badge bg-danger"><i class="fa-solid fa-ban me-1"></i> ไม่อนุมัติ</span></td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
 
             <!-- Tab 2: Usages Log -->
-            <div class="tab-pane fade" id="usages_tab">
+            <div class="tab-pane fade show active" id="usages_tab">
                 <a class="btn btn-success mb-3" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติทั้งหมด / คืนพัสดุ / ยกเลิก</a>
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0 text-dark">ประวัติการเบิกใช้พัสดุ 30 ใบล่าสุด</h5>
@@ -776,6 +584,8 @@ $flash = getFlash();
 <input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
 <input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(24)) ?>">
                 <input type="hidden" name="action" value="create_requisition">
+        <input type="hidden" name="warehouse_id" value="<?= $supplyId ?>">
+        <div class="px-3 pt-3">คลังจ่าย <strong><?= h($supplyHub['name']) ?></strong></div>
                 <input type="hidden" name="unit_id" value="<?= $current_unit_id ?>">
 
                 <div class="modal-body p-4">
@@ -842,27 +652,6 @@ $flash = getFlash();
                 <div id="notice" role="status" hidden></div>
                 <?php require __DIR__.'/usage_cart.php'; ?>
                 <button type="button" class="btn btn-outline-secondary w-100 mt-2" data-bs-dismiss="modal">เลือกพัสดุเพิ่มเติม</button>
-            </div>
-        </div>
-    </div>
-</div>
-<!-- Modal: QR Code ใบเบิกพัสดุ -->
-<div class="modal fade" id="unitReqQrModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow rounded-4 text-center">
-            <div class="modal-header border-0 pb-0">
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body px-4 pt-0 pb-4">
-                <div class="border p-4 rounded-4 bg-light d-inline-block w-100">
-                    <h6 class="fw-bold mb-1 text-teal" style="color: var(--mhk-primary);">QR Code ใบขอเบิกพัสดุ</h6>
-                    <small class="text-muted mb-3 d-block">แสดงรหัสให้เจ้าหน้าที่คลังกลางสแกนเพื่อตรวจจ่ายพัสดุ</small>
-                    <div id="unitReqQrCanvas" class="qr-preview-box mb-3 mx-auto p-2 bg-white rounded-3 shadow-sm d-inline-block"></div>
-                    <h4 class="fw-bold text-dark font-monospace" id="unitReqQrNo"></h4>
-                </div>
-            </div>
-            <div class="modal-footer border-0 justify-content-center bg-light rounded-bottom-4">
-                <button type="button" class="btn btn-secondary rounded-3" data-bs-dismiss="modal">ปิด</button>
             </div>
         </div>
     </div>
@@ -1045,15 +834,6 @@ $flash = getFlash();
             floatingBtn.style.display = 'none';
         }
 
-        const mobileBadge = document.getElementById('mobileBottomReqBadge');
-        if (mobileBadge) {
-            mobileBadge.innerText = count;
-            if (count > 0) {
-                mobileBadge.classList.remove('d-none');
-            } else {
-                mobileBadge.classList.add('d-none');
-            }
-        }
     }
 
     function renderCartItems() {
@@ -1112,14 +892,6 @@ $flash = getFlash();
         new bootstrap.Modal(document.getElementById('borrowModal')).show();
     }
 
-    // QR Code ใบเบิก
-    function openReqQr(reqNo) {
-        document.getElementById('unitReqQrNo').innerText = reqNo;
-        const container = document.getElementById('unitReqQrCanvas');
-        container.innerHTML = '';
-        new QRCode(container, { text: reqNo, width: 180, height: 180, colorDark: "#0f766e", colorLight: "#ffffff" });
-        new bootstrap.Modal(document.getElementById('unitReqQrModal')).show();
-    }
 
     // Modal ประวัติการเข้า-ออกของห้องนี้
     function openMovementsModal(id, code, name, category, stock, unit) {
@@ -1211,7 +983,7 @@ $flash = getFlash();
                     <small class="text-muted">ใช้กล้องมือถือสแกนคิวอาร์โค้ดพัสดุ</small>
                 </div>
             </a>
-            <a href="#requisitions_tab" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center" data-unit-link>
+            <a href="requisitions.php?unit_id=<?= (int)$current_unit_id ?>" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center">
                 <i class="fa-solid fa-file-invoice me-3 text-success fa-lg" style="width: 24px;"></i>
                 <div>
                     <div class="fw-semibold text-dark">ใบขอเบิกคลังกลาง</div>
@@ -1239,7 +1011,7 @@ $flash = getFlash();
                     <small class="text-muted">รายงานสรุปคลังวัสดุและยอดเบิกจ่าย</small>
                 </div>
             </a>
-            <?php if ($_SESSION['role'] === 'super_admin'): ?>
+            <?php if ((warehouseManager() || $_SESSION['role'] === 'super_admin')): ?>
                 <a href="<?= BASE_URL ?>/admin/dashboard.php" class="list-group-item list-group-item-action py-3 px-3 d-flex align-items-center bg-light">
                     <i class="fa-solid fa-warehouse me-3 text-primary fa-lg" style="width: 24px;"></i>
                     <div>

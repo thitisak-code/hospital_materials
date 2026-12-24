@@ -5,7 +5,7 @@
  * ระบบจัดการวัสดุ โรงพยาบาลมหาสารคาม
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+hubRequireManager();
 
 $layout_type = $_POST['layout_type'] ?? $_GET['layout_type'] ?? 'a4_3col';
 $copies_input = $_POST['copies'] ?? $_GET['copies'] ?? [];

@@ -4,90 +4,54 @@
  * สำหรับ Super Admin โรงพยาบาลมหาสารคาม
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+hubRequireManager();
+require_once __DIR__.'/../includes/request_security.php';
+$scope=hubScope();
 
-// จัดการการส่งฟอร์ม (POST Request Actions)
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
-
-    // 1. เพิ่มหน่วยงานใหม่
-    if ($action === 'add_unit') {
-        $unit_code = strtoupper(trim($_POST['unit_code'] ?? ''));
-        $unit_name = trim($_POST['unit_name'] ?? '');
-        $phone     = trim($_POST['phone'] ?? '');
-        $location  = trim($_POST['location'] ?? '');
-
-        if (!empty($unit_code) && !empty($unit_name)) {
-            try {
-                $stmt = $pdo->prepare("INSERT INTO units (unit_code, unit_name, phone, location) VALUES (?, ?, ?, ?)");
-                $stmt->execute([$unit_code, $unit_name, $phone, $location]);
-                setFlash('success', "เพิ่มหน่วยงาน [{$unit_code}] {$unit_name} เรียบร้อยแล้ว");
-            } catch (\PDOException $e) {
-                if ($e->getCode() == 23000) {
-                    setFlash('danger', "รหัสหน่วยงาน '{$unit_code}' มีอยู่ในระบบแล้ว");
-                } else {
-                    setFlash('danger', "เกิดข้อผิดพลาด: " . $e->getMessage());
-                }
-            }
-        } else {
-            setFlash('danger', 'กรุณาระบุรหัสและชื่อหน่วยงานให้ครบถ้วน');
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    try{
+        verifyFormToken();
+        $action=$_POST['action']??'';
+        $uid=(int)($_POST['unit_id']??0);
+        $pdo->beginTransaction();
+        if($action!=='add_unit'){
+            if($uid<=1)throw new DomainException('กรุณาเลือกหน่วยงานย่อย');
+            $owner=hubForUnit($pdo,$uid,true);
+            if($scope && (int)$owner['warehouse_id']!==$scope)throw new DomainException('หน่วยงานอยู่นอกสังกัด');
         }
-        header("Location: units.php");
-        exit;
-    }
-
-    // 2. แก้ไขหน่วยงาน
-    if ($action === 'edit_unit') {
-        $unit_id   = (int)($_POST['unit_id'] ?? 0);
-        $unit_code = strtoupper(trim($_POST['unit_code'] ?? ''));
-        $unit_name = trim($_POST['unit_name'] ?? '');
-        $phone     = trim($_POST['phone'] ?? '');
-        $location  = trim($_POST['location'] ?? '');
-
-        if ($unit_id > 0 && !empty($unit_code) && !empty($unit_name)) {
-            try {
-                $stmt = $pdo->prepare("UPDATE units SET unit_code = ?, unit_name = ?, phone = ?, location = ? WHERE unit_id = ?");
-                $stmt->execute([$unit_code, $unit_name, $phone, $location, $unit_id]);
-                setFlash('success', "แก้ไขข้อมูลหน่วยงานเรียบร้อยแล้ว");
-            } catch (\PDOException $e) {
-                setFlash('danger', "เกิดข้อผิดพลาด: " . $e->getMessage());
+        if($action==='delete_unit'){
+            foreach(['users','unit_stocks','requisitions','unit_usages','stock_movements'] as $table){
+                if(hubQuery($pdo,"SELECT 1 FROM $table WHERE unit_id=? LIMIT 1",[$uid])->fetchColumn())throw new DomainException('หน่วยงานมีผู้ใช้ สต็อก หรือประวัติ จึงไม่สามารถลบได้');
             }
-        }
-        header("Location: units.php");
-        exit;
+            hubQuery($pdo,'DELETE FROM units WHERE unit_id=?',[$uid]);
+        }elseif(in_array($action,['add_unit','edit_unit'],true)){
+            $fields=array_map(fn($k)=>trim($_POST[$k]??''),['unit_code','unit_name','phone','location']);
+            $fields[0]=strtoupper($fields[0]);
+            if(!$fields[0]||!$fields[1])throw new DomainException('กรุณาระบุรหัสและชื่อหน่วย');
+            if($action==='add_unit'){
+                $dest=$scope?:(int)($_POST['warehouse_id']??0);
+                if(!hubLock($pdo,$dest)['active'])throw new DomainException('คลังปิดใช้งาน');
+                hubQuery($pdo,'INSERT INTO units(unit_code,unit_name,phone,location) VALUES(?,?,?,?)',$fields);
+                $uid=(int)$pdo->lastInsertId();
+                hubQuery($pdo,'INSERT INTO hm_warehouse_units(unit_id,warehouse_id) VALUES(?,?)',[$uid,$dest]);
+            }else hubQuery($pdo,'UPDATE units SET unit_code=?,unit_name=?,phone=?,location=? WHERE unit_id=?',[...$fields,$uid]);
+        }else throw new DomainException('คำสั่งไม่ถูกต้อง');
+        hubAudit($pdo,$action,"หน่วย #$uid");
+        $pdo->commit();
+        setFlash('success','บันทึกข้อมูลหน่วยงานแล้ว');
+    }catch(Throwable $e){
+        if($pdo->inTransaction())$pdo->rollBack();
+        setFlash('danger',$e instanceof DomainException?$e->getMessage():'บันทึกไม่ได้ กรุณาตรวจสอบรหัสซ้ำหรือข้อมูลที่เกี่ยวข้อง');
     }
-
-    // 3. ลบหน่วยงาน
-    if ($action === 'delete_unit') {
-        $unit_id = (int)($_POST['unit_id'] ?? 0);
-        if ($unit_id === 1) {
-            setFlash('danger', 'ไม่สามารถลบคลังพัสดุและเวชภัณฑ์กลาง (CENTRAL) ได้');
-        } elseif ($unit_id > 0) {
-            // ตรวจสอบว่ามีผู้ใช้ผูกอยู่หรือไม่
-            $user_count = $pdo->query("SELECT COUNT(*) FROM users WHERE unit_id = {$unit_id}")->fetchColumn();
-            if ($user_count > 0) {
-                setFlash('danger', "ไม่สามารถลบหน่วยงานนี้ได้ เนื่องจากมีผู้ใช้งานสังกัดอยู่ {$user_count} คน");
-            } else {
-                try {
-                    $del_stmt = $pdo->prepare("DELETE FROM units WHERE unit_id = ?");
-                    $del_stmt->execute([$unit_id]);
-                    setFlash('success', "ลบหน่วยงานเรียบร้อยแล้ว");
-                } catch (\PDOException $e) {
-                    setFlash('danger', "เกิดข้อผิดพลาดในการลบหน่วยงาน: " . $e->getMessage());
-                }
-            }
-        }
-        header("Location: units.php");
-        exit;
-    }
+    header('Location: units.php',true,303);exit;
 }
-
-// ดึงรายการหน่วยงานทั้งหมด พร้อมสถิติจำนวนผู้ใช้และสต็อก
+$choices=hubQuery($pdo,'SELECT warehouse_id,name FROM hm_warehouses WHERE active=1 AND (?=0 OR warehouse_id=?) ORDER BY name',[$scope,$scope])->fetchAll();
 $units_stmt = $pdo->query("
-    SELECT u.*, 
+    SELECT u.*,wh.name warehouse_name, 
            (SELECT COUNT(*) FROM users usr WHERE usr.unit_id = u.unit_id) AS user_count,
            (SELECT COUNT(*) FROM unit_stocks us WHERE us.unit_id = u.unit_id AND us.quantity > 0) AS active_stock_types
-    FROM units u
+    FROM units u LEFT JOIN hm_warehouse_units a ON a.unit_id=u.unit_id JOIN hm_warehouses wh ON wh.warehouse_id=COALESCE(a.warehouse_id,1)
+    WHERE $scope=0 OR (u.unit_id>1 AND COALESCE(a.warehouse_id,1)=$scope)
     ORDER BY u.unit_id ASC
 ");
 $units = $units_stmt->fetchAll();
@@ -99,7 +63,7 @@ $flash = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>จัดการหน่วยงาน/แผนก | Super Admin <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
+    <title>จัดการหน่วยงาน/แผนก | <?= hubScope()?'ผู้ดูแลคลัง':'Super Admin' ?> <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -219,7 +183,7 @@ $flash = getFlash();
         <i class="fa-solid fa-warehouse"></i>
         <span>คลังกลาง</span>
     </a>
-    <a href="dashboard.php#requisitions_section" class="bottom-nav-item">
+    <a href="requisitions.php" class="bottom-nav-item">
         <i class="fa-solid fa-file-invoice"></i>
         <span>ใบขอเบิก</span>
     </a>
@@ -249,7 +213,7 @@ $flash = getFlash();
 
     <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 gap-3">
         <div>
-            <h2 class="h3 fw-bold mb-1 text-dark">หน่วยงานและแผนก</h2>
+            <h2 class="h3 fw-bold mb-1 text-dark">หน่วยงานและแผนก<?= $scope?' · '.h($choices[0]['name']):'' ?></h2>
             <p class="text-muted small mb-0">ดูแลข้อมูลหน่วยงานและเปิดคลังพัสดุประจำหน่วย</p>
         </div>
         <button class="btn btn-success rounded-3 shadow-sm px-3" data-bs-toggle="modal" data-bs-target="#addUnitModal">
@@ -278,7 +242,7 @@ $flash = getFlash();
                                 <span class="badge bg-dark font-monospace fs-6"><?= h($u['unit_code']) ?></span>
                             </td>
                             <td>
-                                <div class="fw-bold text-dark fs-6"><?= h($u['unit_name']) ?></div>
+                                <div class="fw-bold text-dark fs-6"><?= h($u['unit_name']) ?></div><small><?= h($u['warehouse_name']) ?></small>
                                 <?php if ($u['unit_id'] === 1): ?>
                                     <span class="badge bg-warning text-dark"><i class="fa-solid fa-crown me-1"></i> คลังกลางหลัก</span>
                                 <?php endif; ?>
@@ -297,6 +261,9 @@ $flash = getFlash();
                             </td>
                             <td class="text-center">
                                 <div class="btn-group btn-group-sm">
+                                    <?php if ((int)$u['unit_id']===1): ?>
+                                    <a href="warehouses.php?hub=1" class="btn btn-outline-success">จัดการคลังหลัก</a>
+                                    <?php else: ?>
                                     <a href="<?= BASE_URL ?>/unit/dashboard.php?unit_id=<?= $u['unit_id'] ?>" class="btn btn-outline-secondary" title="ดูห้องพัสดุนี้">
                                         <i class="fa-solid fa-door-open"></i> ดูห้อง
                                     </a>
@@ -305,7 +272,6 @@ $flash = getFlash();
                                             title="แก้ไขหน่วยงาน">
                                         <i class="fa-solid fa-pen"></i>
                                     </button>
-                                    <?php if ($u['unit_id'] !== 1): ?>
                                         <button class="btn btn-outline-danger" 
                                                 onclick="confirmDeleteUnit(<?= $u['unit_id'] ?>, '<?= addslashes(h($u['unit_name'])) ?>', <?= $u['user_count'] ?>)"
                                                 title="ลบหน่วยงาน">
@@ -330,9 +296,13 @@ $flash = getFlash();
                 <h5 class="modal-title fw-bold"><i class="fa-solid fa-plus me-2"></i> เพิ่มหน่วยงาน/แผนกใหม่</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="">
+            <form method="POST" action=""><input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
                 <input type="hidden" name="action" value="add_unit">
                 <div class="modal-body p-4">
+                    <label class="w-100 mb-3">คลังต้นสังกัด<select name="warehouse_id" class="form-select" required <?= $scope?'disabled':'' ?>>
+                    <?php if(!$scope): ?><option value="">เลือกคลังต้นสังกัด</option><?php endif ?>
+                    <?php foreach($choices as $choice): ?><option value="<?= (int)$choice['warehouse_id'] ?>"><?= h($choice['name']) ?></option><?php endforeach ?>
+                    </select></label>
                     <div class="row g-3">
                         <div class="col-md-5">
                             <label class="form-label fw-semibold">รหัสย่อหน่วยงาน <span class="text-danger">*</span></label>
@@ -369,7 +339,7 @@ $flash = getFlash();
                 <h5 class="modal-title fw-bold"><i class="fa-solid fa-pen me-2"></i> แก้ไขข้อมูลหน่วยงาน</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="">
+            <form method="POST" action=""><input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
                 <input type="hidden" name="action" value="edit_unit">
                 <input type="hidden" name="unit_id" id="edit_unit_id">
                 <div class="modal-body p-4">
@@ -402,7 +372,7 @@ $flash = getFlash();
 </div>
 
 <!-- Hidden Delete Form -->
-<form id="deleteUnitForm" method="POST" action="" style="display: none;">
+<form id="deleteUnitForm" method="POST" action="" style="display: none;"><input type="hidden" name="csrf" value="<?= h(formToken()) ?>">
     <input type="hidden" name="action" value="delete_unit">
     <input type="hidden" name="unit_id" id="delete_unit_id">
 </form>

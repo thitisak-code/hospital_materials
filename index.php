@@ -6,11 +6,7 @@
 require_once __DIR__ . '/config.php';
 
 if (isset($_SESSION['user_id'])) {
-    if ($_SESSION['role'] === 'super_admin') {
-        header("Location: " . BASE_URL . "/admin/dashboard.php");
-    } else {
-        header("Location: " . BASE_URL . "/unit/dashboard.php");
-    }
+    header('Location: '.hubHome());
     exit;
 }
 

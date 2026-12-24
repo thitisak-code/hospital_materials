@@ -10,7 +10,7 @@
  * 4. รายงานมูลค่าคงคลัง, มูลค่ารวมรับ, และมูลค่ารวมจ่าย ของหน่วยย่อยและคลังใหญ่
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 // 1. รับค่าและประมวลผลช่วงเวลา (Time Period Filtering)
 $period_type = $_GET['period_type'] ?? 'monthly'; // 'daily', 'monthly', 'quarterly', 'yearly', 'custom'

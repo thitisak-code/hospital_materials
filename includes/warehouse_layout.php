@@ -277,6 +277,136 @@ final class WarehousePaper {
             if (in_array('–',array_column($part,'remaining'),true)) $this->text(12,222,182,'–  ไม่พบยอดคงเหลือคลังกลางที่จับคู่ได้แน่ชัด',12);
         });
     }
+    public static function centralRequest(array $req,array $items): string {
+        $form=new self(['kind'=>'request','from'=>'','end'=>''],['rows'=>$items]);
+        $issued=in_array($req['status'],['approved','completed'],true);
+        $rejected=$req['status']==='rejected';
+        $capacity=12;
+        $w=[9,26,54,10,11,11,21,22,26];
+        $blank=['cells'=>[],'paid'=>'','due'=>'','money'=>0];
+        $rows=[]; $sum=0;
+        foreach ($items as $index=>$item) {
+            $qty=(int)$item['quantity_requested'];
+            $paid=$issued?(int)$item['quantity_approved']:0;
+            $price=whMoney($item['unit_price']);
+            $amount=$price*($issued?$paid:($rejected?0:$qty));
+            $sum+=$amount;
+            $name=$item['material_name'];
+            $unit=trim($item['unit_unit']);
+            // Keep the package size intact, including its closing parenthesis.
+            if (preg_match('/^(.+?)\s*(\([^()]+\))$/u',$unit,$pack)) {
+                $form->pdf->SetFont('hmsarabun','',9);
+                if ($form->pdf->GetStringWidth($pack[2])<=$w[4]-2 &&
+                    $form->pdf->GetStringWidth(trim($pack[1]))<=$w[4]-2) {
+                    $units=[trim($pack[1]),$pack[2]];
+                } else {
+                    $name.=' '.$pack[2];
+                    $units=$form->split(trim($pack[1]),$w[4],12);
+                }
+            } else {
+                $units=$form->split($unit,$w[4],12);
+            }
+            $names=$form->split($name,$w[2],12);
+            $codes=$form->split($item['material_code'],$w[1],12);
+            $lines=max(count($names),count($codes),count($units));
+            $slots=(int)ceil($lines/2);
+            $left=$capacity-count($rows)%$capacity;
+            if ($slots>$left && $slots<=$capacity) {
+                for ($k=0;$k<$left;$k++) $rows[]=$blank;
+            }
+            for ($j=0;$j<$lines;$j+=2) {
+                $rows[]=['cells'=>[$j?'':$index+1,'','','','',
+                    $j?'':$qty,'',$j?'':whAmt($price),$j?'':whAmt($amount)],
+                    'text'=>[1=>array_slice($codes,$j,2),2=>array_slice($names,$j,2),4=>array_slice($units,$j,2)],
+                    'paid'=>$j||!$issued?'':$paid,'due'=>$j||!$issued?'':max(0,$qty-$paid),'money'=>$j?0:$amount];
+            }
+        }
+        $categories=implode(', ',array_unique(array_filter(array_column($items,'category'))));
+        $notes=trim((string)$req['note']);
+        $categoryLines=$form->split($categories,85,12);
+        $noteLines=$form->split($notes,67,12);
+        // Use both lines in each header before placing overflow in spare table rows.
+        foreach (['ประเภทพัสดุ'=>$categoryLines,'หมายเหตุ'=>$noteLines] as $label=>$lines) {
+            if (count($lines)<=2) continue;
+            $extra=$form->split($label.' (ต่อ) '.implode('',array_slice($lines,2)),$w[2],12);
+            foreach (array_chunk($extra,2) as $pair) $rows[]=$blank+['text'=>[2=>$pair]];
+        }
+        $form->pdf->SetTitle('แบบ พ.3101 '.$req['requisition_no']);
+        $form->sheet($rows,$capacity,function($part,$last) use ($form,$req,$sum,$issued,$rejected,$categoryLines,$noteLines,$capacity,$w) {
+            $p=$form;
+            $ref=$req['requisition_no'];
+            $p->text(33,8,144,'ใบเบิกหรือใบส่งคืน',22,'C',true,10);
+            $p->text(157,12,43,'แบบ พ.3101',15,'R',true);
+            $p->box(10,21,190,265);
+            foreach ([30,46,61,79,96,224,238] as $y) $p->line(10,$y,200,$y);
+            $p->line(99,21,99,79); $p->line(131,30,131,79);
+            $p->line(99,38,131,38); $p->line(109,30,109,46);
+            $p->text(12,22,85,"แผ่นที่   $p->page       ของจำนวน   $p->pages   แผ่น",14);
+            $p->text(101,22,42,'เลขที่ใบเบิกหรือใบส่งคืน',13);
+            $p->text(143,22,56,$ref,14,'R',true);
+            $p->text(12,31,12,'จาก'); $p->text(14,37,82,$req['unit_name'],16,'C',true);
+            $p->text(12,46,12,'ถึง'); $p->text(14,52,82,$req['destination']??'กองคลัง',16,'C',true);
+            $p->text(99,31,10,'X',14,'C',true);
+            $p->text(109,31,20,'จ่าย',13,'C'); $p->text(109,39,20,'ส่งคืน',13,'C');
+            $p->text(100,47,28,'วันที่ต้องการ',13,'C');
+            $p->text(131,31,67,'ทะเบียนเอกสาร',13);
+            $p->text(131,47,67,'ประเภทเงิน',13);
+            $p->text(12,62,85,'ประเภทพัสดุและ/หรือครุภัณฑ์ที่เกี่ยวข้อง',13);
+            foreach (array_slice($categoryLines,0,2) as $i=>$line)
+                $p->text(12,68+$i*5,85,$line,12,'L',false,5);
+            $x=10+array_sum(array_slice($w,0,3));
+            foreach (['ขั้นต้น','ทดแทน','ยืม'] as $i=>$label) {
+                if ($i) $p->line($x,61,$x,79);
+                $p->text($x,62,$w[3+$i],$label,11,'C');
+                $x+=$w[3+$i];
+            }
+            $p->text(132,62,67,'หมายเหตุ  '.($issued?'อนุมัติจ่าย':($rejected?'ไม่อนุมัติ':'รออนุมัติ (ราคาประมาณการ)')),12);
+            foreach (array_slice($noteLines,0,2) as $i=>$line)
+                $p->text(132,68+$i*5,67,$line,12,'L',false,5);
+            $p->verticals(10,79,$w,145);
+            $p->row(10,79,$w,['ลำดับ','หมายเลขพัสดุ','รายการ','รหัส','หน่วยนับ','จำนวน','','ราคาหน่วยละ','ราคารวม'],'CCCCCCCCC',12,17,true);
+            $p->line(131,96,152,79);
+            $p->text(131,79,15,'จ่ายหรือ',10); $p->text(131,83,12,'รับคืน',10);
+            $p->text(139,89,13,'ค้างจ่าย',10,'R');
+            $height=(224-96)/$capacity;
+            for ($i=0;$i<$capacity;$i++) {
+                $y=96+$height*$i;
+                if ($i+1<$capacity) $p->line(10,$y+$height,200,$y+$height);
+                $p->line(131,$y+$height,152,$y);
+                if (!isset($part[$i])) continue;
+                $r=$part[$i];
+                $p->row(10,$y,$w,$r['cells'],'CCLCCRRRR',12,$height);
+                foreach ($r['text']??[] as $col=>$parts) {
+                    if (!$parts) continue;
+                    $x=10+array_sum(array_slice($w,0,$col));
+                    $h=$height/count($parts);
+                    foreach ($parts as $k=>$value) $p->text($x,$y+$k*$h,$w[$col],$value,12,$col===2?'L':'C',false,$h);
+                }
+                $p->text(131,$y,10,$r['paid'],10,'L',false,$height/2);
+                $p->text(142,$y+$height/2,10,$r['due'],10,'R',false,$height/2);
+            }
+            $p->line(96,224,96,286); $p->line(174,224,174,238); $p->line(96,231,200,231);
+            $p->text(11,224,84,'หลักฐานที่ใช้เบิก/ส่งคืน',13);
+            $p->text(11,231,84,$ref.'   ลงวันที่ '.whDay($req['request_date']),12);
+            $p->text(97,224,76,'รวมแผ่นนี้',13,'C');
+            $p->text(174,224,26,whAmt(array_sum(array_column($part,'money'))),13,'R');
+            $p->text(97,231,76,'รวมทั้งสิ้น',13,'C',true);
+            if ($last) $p->text(174,231,26,whAmt($sum),13,'R',true);
+            $p->text(11,238,84,'ให้บุคคลต่อไปนี้เป็นผู้รับพัสดุแทนได้',13);
+            $p->text(11,256,84,'ผู้มีสิทธิ์เบิก/ส่งคืน ...................................................',13);
+            $p->line(10,263,200,263);
+            $p->text(11,263,84,'ได้รับของตามจำนวนและรายการที่จ่ายเรียบร้อยแล้ว',13);
+            $p->text(11,279,84,'ผู้รับพัสดุ ................................................................',13);
+            foreach (['ผู้ตรวจสอบ','ผู้อนุมัติจ่าย/รับคืน','ผู้จ่าย'] as $i=>$role)
+                $p->text(98,239+8*$i,99,$role.'   ...........................................................',13);
+            $p->line(153,263,153,286);
+            $p->text(98,264,54,'รหัสจ่าย',13); $p->text(98,274,54,'รหัสส่งคืน',13);
+            foreach (['ป. ประจำ','ช. ใช้การได้','ชม. ใช้การไม่ได้'] as $i=>$label)
+                $p->text(154,264+7*$i,45,$label,13);
+        });
+        return $form->pdf->Output('','S');
+    }
+
     private function request(): void {
         $this->sheet($this->items(48,12),18,function($part,$last) {
             $f=$this->first;$o=$this->o;

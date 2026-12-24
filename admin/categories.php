@@ -4,7 +4,7 @@
  * สำหรับ Super Admin โรงพยาบาลมหาสารคาม
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 // จัดการการส่งฟอร์ม (POST Request Actions)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -107,7 +107,7 @@ $flash = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>จัดการหมวดหมู่วัสดุ | Super Admin <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
+    <title>จัดการหมวดหมู่วัสดุ | <?= hubScope()?'ผู้ดูแลคลัง':'Super Admin' ?> <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -227,7 +227,7 @@ $flash = getFlash();
         <i class="fa-solid fa-warehouse"></i>
         <span>คลังกลาง</span>
     </a>
-    <a href="dashboard.php#requisitions_section" class="bottom-nav-item">
+    <a href="requisitions.php" class="bottom-nav-item">
         <i class="fa-solid fa-file-invoice"></i>
         <span>ใบขอเบิก</span>
     </a>

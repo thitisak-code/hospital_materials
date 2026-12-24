@@ -13,7 +13,7 @@ checkAuth();
 header('Cache-Control: private, no-store');
 
 require_once __DIR__.'/../includes/usage_service.php';
-if ($_SESSION['role']==='super_admin' && !isset($_GET['unit_id']) && !isset($_GET['ajax'])) {
+if ((warehouseManager() || $_SESSION['role']==='super_admin') && !isset($_GET['unit_id']) && !isset($_GET['ajax'])) {
     $choices=$pdo->query('SELECT unit_id,unit_name,unit_code FROM units WHERE unit_id<>1 ORDER BY unit_name');
     ?>
     <!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -77,7 +77,8 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_material') {
     $my_stock = (int)$unit_stock_stmt->fetchColumn();
 
     // สต็อกในคลังกลาง (Unit ID = 1)
-    $central_stock_stmt = $pdo->prepare("SELECT quantity FROM unit_stocks WHERE unit_id = 1 AND material_id = ?");
+    $supplyId=(int)hubForUnit($pdo,$current_unit_id)['warehouse_id'];
+    $central_stock_stmt = $pdo->prepare('SELECT quantity FROM unit_stocks WHERE unit_id=1 AND material_id=?');
     $central_stock_stmt->execute([$mat_id]);
     $central_stock = (int)$central_stock_stmt->fetchColumn();
 

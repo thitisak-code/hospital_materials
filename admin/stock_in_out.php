@@ -5,7 +5,7 @@
  * รองรับทั้งเครื่องยิงบาร์โค้ด (Hardware Barcode Scanner) และกล้องสแกนเนอร์
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 $central_unit_id = 1;
 $user_id = $_SESSION['user_id'];

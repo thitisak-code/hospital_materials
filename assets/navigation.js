@@ -111,3 +111,37 @@ document.addEventListener('click', event => {
     document.body.append(dialog);
     dialog.showModal();
 });
+document.addEventListener('DOMContentLoaded', () => {
+    const link = document.querySelector('.hm-links a[href*="/requisitions.php"]');
+    if (!link) return;
+    const endpoint = new URL(link.href);
+    endpoint.searchParams.set('pending_count','1');
+    const menus = [...document.querySelectorAll('.hm-links a, a.bottom-nav-item, .scan-dock a, a.list-group-item')]
+        .filter(a => a.pathname === endpoint.pathname);
+    let busy = false;
+    async function refresh() {
+        if (busy || document.hidden) return;
+        busy = true;
+        try {
+            const response = await fetch(endpoint,{cache:'no-store',redirect:'error'});
+            if (!response.ok) return;
+            const {pending} = await response.json();
+            if (!Number.isSafeInteger(pending) || pending < 0) return;
+            for (const menu of menus) {
+                const old = menu.querySelector('.hm-pending,.bottom-nav-badge,.badge');
+                if (!pending) { old?.remove(); continue; }
+                const badge = old || document.createElement('span');
+                badge.className = 'hm-pending';
+                badge.textContent = pending > 99 ? '99+' : String(pending);
+                badge.title = 'รออนุมัติ '+pending+' ใบ';
+                badge.setAttribute('aria-label',badge.title);
+                if (!old) menu.append(badge);
+            }
+        } catch { /* Keep the last count when offline. */ }
+        finally { busy = false; }
+    }
+    refresh();
+    setInterval(refresh,30000);
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('pageshow',e=>{if(e.persisted) refresh();});
+});

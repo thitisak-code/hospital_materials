@@ -3,8 +3,8 @@ require_once __DIR__.'/ui_icons.php';
 $navPage=basename($_SERVER['SCRIPT_NAME']);
 $navAdmin=$_SESSION['role']==='super_admin';
 $navIsUnit=basename(dirname($_SERVER['SCRIPT_NAME']))==='unit'
-    && !($navAdmin && ($navPage==='usage_history.php' || ($navPage==='scan.php' && empty($current_unit_id))));
-$navUnitQuery=$navIsUnit && $navAdmin && !empty($current_unit_id) ? '?unit_id='.(int)$current_unit_id : '';
+    && !(($navAdmin || warehouseManager()) && ($navPage==='usage_history.php' || ($navPage==='scan.php' && empty($current_unit_id))));
+$navUnitQuery=$navIsUnit && ($navAdmin || warehouseManager()) && !empty($current_unit_id) ? '?unit_id='.(int)$current_unit_id : '';
 $navHome=BASE_URL.($navIsUnit?'/unit/dashboard.php'.$navUnitQuery:'/admin/dashboard.php');
 $navHospital=getSetting('hospital_name','โรงพยาบาล');
 $navLogo=getSetting('hospital_logo','assets/img/logo.svg') ?: 'assets/img/logo.svg';
@@ -15,7 +15,7 @@ $navGroups=$navIsUnit?[
     'งานพัสดุ'=>[
         ['home',$navHome,'พัสดุประจำหน่วย'],
         ['qr',BASE_URL.'/unit/scan.php'.$navUnitQuery,'สแกนเบิกใช้'],
-        ['file',$navHome.'#requisitions_tab','ใบขอเบิกคลังกลาง'],
+        ['file',BASE_URL.'/unit/requisitions.php'.$navUnitQuery,'ใบขอเบิกคลังกลาง'],
         ['time',BASE_URL.'/unit/usage_history.php'.$navUnitQuery,'ประวัติเบิกใช้และคืน'],
         ['transfer',$navHome.'#borrow_tabs','ยืม–คืนพัสดุ'],
     ],
@@ -25,7 +25,7 @@ $navGroups=$navIsUnit?[
         ['home',$navHome,'ภาพรวม'],
         ['box',$navHome.'#inventory','ทะเบียนพัสดุ'],
         ['transfer',BASE_URL.'/admin/stock_in_out.php','รับเข้า–จ่ายออก'],
-        ['file',$navHome.'#requisitions_section','ใบขอเบิกพัสดุ'],
+        ['file',BASE_URL.'/admin/requisitions.php','ใบขอเบิกพัสดุ'],
         ['qr',BASE_URL.'/admin/scan_approve.php','สแกนอนุมัติใบเบิก'],
         ['hospital',BASE_URL.'/admin/subunits_stock.php','สต็อกคลังย่อย'],
         ['time',BASE_URL.'/unit/usage_history.php','ประวัติเบิกใช้แต่ละหน่วย'],
@@ -39,6 +39,7 @@ $navGroups=$navIsUnit?[
         ['pdf',BASE_URL.'/report_pdf.php?type=borrows','การยืม–คืน PDF'],
     ],
     'จัดการระบบ'=>[
+        ['box',BASE_URL.'/admin/warehouses.php','จัดการทุกคลัง'],
         ['users',BASE_URL.'/admin/users.php','ผู้ใช้งาน'],
         ['hospital',BASE_URL.'/admin/units.php','หน่วยงานและแผนก'],
         ['tags',BASE_URL.'/admin/categories.php','หมวดหมู่พัสดุ'],
@@ -47,8 +48,29 @@ $navGroups=$navIsUnit?[
         ['file',BASE_URL.'/admin/document_settings.php','ตั้งค่าเอกสาร'],
     ]
 ];
+if ($navAdmin && !$navIsUnit) {
+    $navRole='Super Admin';
+    $navHome=BASE_URL.'/admin/super.php';
+    $navGroups['งานคลัง'][0]=['box',BASE_URL.'/admin/dashboard.php','คลังกลาง'];
+    $navGroups=['Super Admin'=>[
+        ['home',$navHome,'ภาพรวมทุกคลัง'],
+        ['box',BASE_URL.'/admin/warehouses.php','จัดการคลัง'],
+        ['users',BASE_URL.'/admin/users.php','ผู้ใช้และสิทธิ์'],
+    ]]+$navGroups;
+    $navGroups['จัดการระบบ']=array_slice($navGroups['จัดการระบบ'],2);
+}
+if (warehouseManager() && !$navIsUnit) {
+    $navGroups['จัดการระบบ']=array_slice($navGroups['จัดการระบบ'],1);
+    $navRole=h(hubQuery($pdo,'SELECT name FROM hm_warehouses WHERE warehouse_id=?',[hubScope()])->fetchColumn());
+    if(!empty($_SESSION['visiting_hub']))$navGroups=['Super Admin'=>[['home',BASE_URL.'/admin/super.php','กลับภาพรวมทุกคลัง']]]+$navGroups;
+}
+if($navAdmin && in_array($navPage,['super.php','warehouses.php','users.php'],true)){
+    $navGroups=['Super Admin'=>$navGroups['Super Admin']];
+}
+if(warehouseManager() && $navIsUnit)$navGroups['งานคลัง']=[['home',hubHome(),'กลับหน้าคลัง']];
 if ($navAdmin && $navIsUnit) {
     $navGroups['คลังกลาง']=[
+        ['home',BASE_URL.'/admin/super.php','กลับหน้า Super Admin'],
         ['home',BASE_URL.'/admin/dashboard.php','กลับหน้าคลังกลาง'],
         ['time',BASE_URL.'/unit/usage_history.php','จัดการทุกหน่วยงาน'],
     ];
@@ -106,4 +128,13 @@ if ($navAdmin && $navIsUnit) {
     </div>
     <?php endforeach ?>
 </dialog>
-<script src="<?= BASE_URL ?>/assets/navigation.js?v=3"></script>
+<style>
+.hm-links .hm-pending,.bottom-nav-item .hm-pending,.scan-dock .hm-pending,.list-group-item .hm-pending{
+    display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:21px;
+    padding:0 6px;border-radius:20px;background:#d52946;color:white;font:700 12px/1 Arial,sans-serif;
+    margin-left:auto;flex:none;box-shadow:0 0 0 1px #ffffff55
+}
+:is(.bottom-nav-item,.scan-dock a):has(.hm-pending){position:relative}
+:is(.bottom-nav-item,.scan-dock a) .hm-pending{position:absolute;top:-4px;left:calc(50% + 5px);box-shadow:0 0 0 2px white}
+</style>
+<script src="<?= BASE_URL ?>/assets/navigation.js?v=4"></script>

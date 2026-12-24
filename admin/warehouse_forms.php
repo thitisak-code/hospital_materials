@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__.'/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 require_once __DIR__.'/../includes/request_security.php';
 require_once __DIR__.'/../includes/warehouse_pdf.php';
 $isPost=$_SERVER['REQUEST_METHOD']==='POST';

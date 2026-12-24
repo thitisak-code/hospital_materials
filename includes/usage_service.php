@@ -1,9 +1,11 @@
 <?php
 // Shared by the scanner and the existing dashboard usage form.
 function usageUnit(array $session, $requested = null): int {
+    if (function_exists('warehouseManager') && warehouseManager()) $session['role']='super_admin';
     $id = ($session['role'] ?? '') === 'super_admin' ? (int)($requested ?? $session['unit_id'] ?? 0) : (int)($session['unit_id'] ?? 0);
     if ($id <= 1) throw new RuntimeException('กรุณาเลือกหน่วยงานที่ต้องการเบิกใช้');
     if (($session['role'] ?? '') !== 'super_admin' && $requested !== null && (int)$requested !== $id) throw new RuntimeException('ไม่มีสิทธิ์เข้าถึงหน่วยงานอื่น');
+    if(function_exists('warehouseManager') && warehouseManager())requireLocalUnit($GLOBALS['pdo'],$id);
     return $id;
 }
 function usageSchema(PDO $db): void {

@@ -72,7 +72,7 @@ html{--scan-clearance:calc(112px + env(safe-area-inset-bottom, 0px));scroll-padd
 <hr>
 <a class="link-success" href="dashboard.php?unit_id=<?= $current_unit_id ?>#materialsSection">เลือกพัสดุจากทะเบียน</a><br>
 <a class="link-success" href="usage_history.php?unit_id=<?= $current_unit_id ?>">ประวัติเบิกใช้ / คืน / ยกเลิก</a><br>
-<a class="link-success" href="dashboard.php?unit_id=<?= $current_unit_id ?>#requisitions_tab">ขอเบิกพัสดุจากคลังกลาง</a>
+<a class="link-success" href="requisitions.php?unit_id=<?= $current_unit_id ?>">ขอเบิกพัสดุจากคลังกลาง</a>
 </section>
 <section class="scan-panel" id="scanBasket">
 <h2>ตะกร้าเบิกใช้ <span id="count">0</span> รายการ</h2>
@@ -81,7 +81,7 @@ html{--scan-clearance:calc(112px + env(safe-area-inset-bottom, 0px));scroll-padd
 <a href="dashboard.php?unit_id=<?= $current_unit_id ?>#materialsSection"><?= uiIcon('box') ?>ทะเบียน</a>
 <a href="#scanBasket"><?= uiIcon('refill') ?><span id="scanBadge" hidden></span>ตะกร้า</a>
 <button type="button" id="jumpScan" aria-current="page"><?= uiIcon('qr') ?>สแกน</button>
-<a href="dashboard.php?unit_id=<?= $current_unit_id ?>#requisitions_tab"><?= uiIcon('cart') ?>ใบขอเบิก</a>
+<a href="requisitions.php?unit_id=<?= $current_unit_id ?>"><?= uiIcon('cart') ?>ใบขอเบิก</a>
 <button type="button" id="scanMenu" aria-controls="hmMenu"><?= uiIcon('menu') ?>เมนู</button>
 </nav>
 <dialog id="quantityDialog" aria-labelledby="scanMaterial">

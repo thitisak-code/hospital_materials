@@ -75,10 +75,7 @@
             bootstrap.Offcanvas.getOrCreateInstance(drawer).hide();
         });
     });
-    el('pendingLink').onclick = () => {
-        document.querySelector('[data-bs-target="#requisitions_tab"]').click();
-        el('unit-pending-btn').click();
-    };
+
     grid.addEventListener('click', event => {
         const button = event.target.closest('button[data-task]');
         if (!button || button.disabled) return;

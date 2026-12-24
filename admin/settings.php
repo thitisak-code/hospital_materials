@@ -5,7 +5,7 @@
  * ควบคุมการเปิด-ปิดรับเบิกพัสดุ, ที่อยู่เว็บสำหรับ QR Code, โลโก้ และหน้า Loading Screen
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!is_dir($target_dir)) {
                     mkdir($target_dir, 0777, true);
                 }
-                $new_filename = 'logo_' . time() . '.' . $ext;
+                $new_filename = 'logo_' . bin2hex(random_bytes(12)) . '.' . $ext;
                 $target_file  = $target_dir . $new_filename;
 
                 if (move_uploaded_file($file['tmp_name'], $target_file)) {
@@ -68,7 +68,7 @@ $flash             = getFlash();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ตั้งค่าระบบ (System Settings) | Super Admin <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
+    <title>ตั้งค่าระบบ (System Settings) | <?= hubScope()?'ผู้ดูแลคลัง':'Super Admin' ?> <?= h(getSetting('hospital_name','โรงพยาบาล')) ?></title>
     <!-- Fonts -->
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -207,7 +207,7 @@ $flash             = getFlash();
         <i class="fa-solid fa-warehouse"></i>
         <span>คลังกลาง</span>
     </a>
-    <a href="dashboard.php#requisitions_section" class="bottom-nav-item">
+    <a href="requisitions.php" class="bottom-nav-item">
         <i class="fa-solid fa-file-invoice"></i>
         <span>ใบขอเบิก</span>
     </a>

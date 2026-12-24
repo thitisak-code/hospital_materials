@@ -5,7 +5,7 @@
  * มองเห็นยอดคงเหลือของทุกคลังย่อย และควบคุมการจ่าย/ปรับยอด/เติมสต็อก
  */
 require_once __DIR__ . '/../config.php';
-checkAuth('super_admin');
+if (!warehouseManager()) checkAuth('super_admin');
 
 $user_id = $_SESSION['user_id'];
 $selected_unit_id = isset($_GET['unit_id']) ? (int)$_GET['unit_id'] : 0; // 0 = ทุกคลังย่อย
@@ -569,6 +569,7 @@ $flash = getFlash();
 <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
 <script>
     $(document).ready(function() {
+        if(document.querySelector('#subunitTable tbody td[colspan]'))return;
         $('#subunitTable').DataTable({
             language: {
                 search: "ค้นหาในตาราง:",

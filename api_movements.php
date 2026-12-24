@@ -11,14 +11,12 @@ header('Content-Type: application/json; charset=utf-8');
 $material_id = (int)($_GET['material_id'] ?? 0);
 $unit_id     = isset($_GET['unit_id']) ? (int)$_GET['unit_id'] : 0;
 
-if ($_SESSION['role'] !== 'super_admin') {
-    $unit_id = (int)($_SESSION['unit_id'] ?? 0);
-    if ($unit_id <= 1) { http_response_code(403); exit; }
-}
-
-if ($_SESSION['role'] !== 'super_admin') {
- $unit_id = (int)($_SESSION['unit_id'] ?? 0);
- if ($unit_id <= 1) { http_response_code(403); exit; }
+$movementHub=hubScope() ?: ($_SESSION['role']==='super_admin'?(int)($_GET['hub']??0):0);
+if ($movementHub) {
+    $unit_id=1;
+} elseif ($_SESSION['role'] !== 'super_admin') {
+    $unit_id=(int)($_SESSION['unit_id']??0);
+    if ($unit_id<=1){http_response_code(403);exit;}
 }
 if ($material_id <= 0) {
     echo json_encode(['success' => false, 'message' => 'ไม่ระบุรหัสพัสดุ']);

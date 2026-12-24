@@ -1,5 +1,5 @@
 <?php
-function filterReportRows(array $rows,string $type,bool &$partial): array {
+function filterReportRows(array $rows,string $type,bool &$partial,?string $customTitle=null): array {
     $key=match($type){'borrows'=>'borrow_id','valuation'=>'unit_id',default=>'material_id'};
     if(isset($_POST['ids'])){
         $ids=json_decode((string)$_POST['ids'],true);
@@ -10,12 +10,12 @@ function filterReportRows(array $rows,string $type,bool &$partial): array {
         $partial=count($result)<count($rows);
         return $result;
     }
-    $title=['inventory'=>'ยอดคงคลังกลาง','unit'=>'พัสดุประจำหน่วย','valuation'=>'มูลค่าคงคลัง','borrows'=>'ประวัติการยืม–คืน'][$type];
+    $title=$customTitle??['inventory'=>'ยอดคงคลังกลาง','unit'=>'พัสดุประจำหน่วย','valuation'=>'มูลค่าคงคลัง','borrows'=>'ประวัติการยืม–คืน'][$type];
     $stock=$key==='material_id';
     $states=['pending'=>'รออนุมัติ','approved'=>'รอคืน','returned'=>'คืนแล้ว','rejected'=>'ไม่อนุมัติ'];
     ?>
 <!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>เลือกข้อมูล · <?= $title ?></title>
+<title>เลือกข้อมูล · <?= h($title) ?></title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f7f6;color:#173d3d;font:16px/1.55 Tahoma,sans-serif}
 main{max-width:920px;margin:0 auto;padding:16px}h1{margin:4px 0 18px;font-size:26px}
@@ -31,7 +31,7 @@ button{background:#006f60;color:white;padding:10px 24px;cursor:pointer}button:di
 </style>
 <link rel="stylesheet" href="assets/typography.css?v=1">
 <link rel="stylesheet" href="assets/print-thai.css?v=2">
-<main><small>รายงาน PDF / เลือกข้อมูลก่อนส่งออก</small><h1><?= $title ?></h1>
+<main><small>รายงาน PDF / เลือกข้อมูลก่อนส่งออก</small><h1><?= h($title) ?></h1>
 <form method="post" target="_blank" rel="noopener"><header><input type="search" placeholder="ค้นหารหัส ชื่อ หรือหน่วยงาน" aria-label="ค้นหา" id="search">
 <?php if($stock): ?>
 <select id="cat" aria-label="หมวดหมู่"><option value="">ทุกหมวดหมู่</option>
